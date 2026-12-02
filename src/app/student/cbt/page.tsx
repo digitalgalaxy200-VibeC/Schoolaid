@@ -33,6 +33,8 @@ type StudentAssessment = {
   title: string;
   instructions: string | null;
   max_attempts: number;
+  /** Attempts this student may use, including individually granted retakes. */
+  allowance: number;
   time_limit_minutes: number | null;
   official_attempt_rule: string;
   attempts_used: number;
@@ -143,7 +145,7 @@ export default function StudentCbtPage() {
               <div className="min-w-0 flex-1">
                 <h2 className="text-h2 font-semibold text-text-primary">{a.title}</h2>
                 <p className="text-caption text-text-secondary mt-1">
-                  {a.attempts_used} of {a.max_attempts} attempt(s) used
+                  {a.attempts_used} of {a.allowance} attempt(s) used
                   {a.time_limit_minutes ? ` · ${a.time_limit_minutes} minutes` : " · no time limit"}
                 </p>
               </div>
@@ -222,7 +224,7 @@ export default function StudentCbtPage() {
                 </Button>
               ) : (
                 <p className="text-caption text-text-secondary">
-                  You have used all {a.max_attempts} attempt(s) for this CBT.
+                  You have used all {a.allowance} attempt(s) for this CBT.
                 </p>
               )}
             </div>

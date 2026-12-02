@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card, Button, Badge, ConfirmDialog, Table, Modal, toast } from "@/components/ui";
+import { ManageAttemptsModal } from "./ManageAttemptsModal";
 
 /**
  * CBT marking and results (Phase 20 UI).
@@ -135,6 +136,10 @@ export default function MarkingPage() {
   // which result it will make official before anything is written.
   const [confirmPublishStudent, setConfirmPublishStudent] = useState<WorklistStudent | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
+
+  // Individual retakes: per-student extra attempts without touching the class
+  // limit. See `ManageAttemptsModal`.
+  const [manageOpen, setManageOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!assessmentId) return;
@@ -521,17 +526,26 @@ export default function MarkingPage() {
 
   return (
     <div className="p-4 tablet:p-8 space-y-6">
-      <div>
-        <button
-          type="button"
-          onClick={() => router.push(`/teacher/cbt/assessments/${assessmentId}`)}
-          className="text-caption text-text-secondary hover:text-primary transition-colors"
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => router.push(`/teacher/cbt/assessments/${assessmentId}`)}
+            className="text-caption text-text-secondary hover:text-primary transition-colors"
+          >
+            ← Back to the paper
+          </button>
+          <h1 className="text-h1 font-bold text-text-primary mt-1">
+            Marking — {worklist.assessment.title}
+          </h1>
+        </div>
+        <Button
+          variant="secondary"
+          onClick={() => setManageOpen(true)}
+          className="w-full tablet:w-auto min-h-[44px]"
         >
-          ← Back to the paper
-        </button>
-        <h1 className="text-h1 font-bold text-text-primary mt-1">
-          Marking — {worklist.assessment.title}
-        </h1>
+          Manage Student Attempts
+        </Button>
       </div>
 
       <div className="grid grid-cols-2 tablet:grid-cols-4 gap-3">
@@ -867,6 +881,13 @@ export default function MarkingPage() {
           if (confirmPublishStudent) void publishStudent(confirmPublishStudent);
         }}
         onCancel={() => setConfirmPublishStudent(null)}
+      />
+
+      <ManageAttemptsModal
+        assessmentId={assessmentId ?? ""}
+        isOpen={manageOpen}
+        onClose={() => setManageOpen(false)}
+        onChanged={() => void load()}
       />
     </div>
   );

@@ -51,9 +51,22 @@ export type AssessmentRuntime = {
   id: string;
   status: string;
   max_attempts: number;
+  /**
+   * Attempts THIS student may use, including any individually granted retakes.
+   *
+   * Optional on purpose: a caller that has not loaded grants gets exactly the
+   * old behaviour (`max_attempts`), so the delivery engine keeps working on a
+   * database where migration 085 has not been applied yet.
+   */
+  allowance?: number;
   time_limit_minutes: number | null;
   official_attempt_rule: OfficialAttemptRule;
 };
+
+/** Attempts that count against a student's allowance. Invalidated ones do not. */
+export function countUsedAttempts(attempts: Pick<AttemptSummary, "status">[]): number {
+  return attempts.filter((a) => a.status !== "invalidated").length;
+}
 
 /**
  * May this student start a NEW attempt now?
@@ -87,11 +100,15 @@ export function decideStartAttempt(args: {
     };
   }
 
-  const used = attempts.filter((a) => a.status !== "invalidated").length;
-  if (!canStartAnotherAttempt(used, assessment.max_attempts)) {
+  // `allowance` already folds in any retakes granted to this student. When it
+  // is absent the assessment's own limit is used, which is exactly the rule
+  // before individual grants existed.
+  const limit = assessment.allowance ?? assessment.max_attempts;
+  const used = countUsedAttempts(attempts);
+  if (!canStartAnotherAttempt(used, limit)) {
     return {
       allowed: false,
-      reason: `all ${assessment.max_attempts} attempt(s) have been used`,
+      reason: `all ${limit} attempt(s) have been used`,
       code: "no_attempts_left",
     };
   }

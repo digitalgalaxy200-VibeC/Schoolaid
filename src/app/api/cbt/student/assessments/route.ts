@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { actorGate, jsonError, openClientOr503 } from "@/lib/cbt/api";
 import { canStartAnotherAttempt, isAttemptExpired, type OfficialAttemptRule } from "@/lib/cbt/attempt";
 import { isCbtStaff } from "@/lib/cbt/authz";
+import { loadAttemptGrants, resolveAllowance } from "@/lib/cbt/grants";
+import { getServiceClient } from "@/lib/supabase/service";
 
 /**
  * GET /api/cbt/student/assessments — what this student can sit, and where they are.
@@ -83,12 +85,29 @@ export async function GET(request: Request) {
     (resultRows ?? []).map((r) => [r.attempt_id as string, r]),
   );
 
+  // Individually granted retakes are staff bookkeeping, so the student's scoped
+  // client cannot read them. Count them with the service client, filtered to
+  // this school and this student's own id — the same value the attempt start
+  // route resolves. If migration 085 is absent this is simply an empty list.
+  const grants = await loadAttemptGrants(getServiceClient(), {
+    schoolId: actor.schoolId,
+    assessmentIds,
+    studentIds: [student.id as string],
+  });
+  const grantsByAssessment = new Map<string, typeof grants>();
+  for (const grant of grants) {
+    const list = grantsByAssessment.get(grant.assessment_id) ?? [];
+    list.push(grant);
+    grantsByAssessment.set(grant.assessment_id, list);
+  }
+
   const now = new Date();
 
   const payload = assessments.map((a) => {
     const id = a.id as string;
     const own = (attemptRows ?? []).filter((t) => t.assessment_id === id);
     const maxAttempts = Number(a.max_attempts);
+    const allowance = resolveAllowance(maxAttempts, grantsByAssessment.get(id) ?? []);
     const used = own.filter((t) => t.status !== "invalidated").length;
 
     // A live attempt is the thing to resume. An EXPIRED one is not a blocker —
@@ -108,10 +127,11 @@ export async function GET(request: Request) {
       title: a.title as string,
       instructions: (a.instructions as string) ?? null,
       max_attempts: maxAttempts,
+      allowance,
       time_limit_minutes: a.time_limit_minutes ?? null,
       official_attempt_rule: a.official_attempt_rule as OfficialAttemptRule,
       attempts_used: used,
-      can_start: canStartAnotherAttempt(used, maxAttempts) && !live,
+      can_start: canStartAnotherAttempt(used, allowance) && !live,
       resume_attempt_id: (live?.id as string) ?? null,
       attempts: own.map((t) => {
         const result = resultsByAttempt.get(t.id as string);
