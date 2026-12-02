@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { Card, Badge, Button, ConfirmDialog } from "@/components/ui";
+import { Card, Badge, Button, ConfirmDialog, toast } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
+import { openReportCardPdfFromData } from "@/components/students/openReportCardPdf";
 import { ReportCardData } from "@/lib/types/report-card";
 
 const ALL_SECTIONS = [
@@ -214,7 +215,7 @@ export default function TemplateEditorPage() {
           <Card variant="default">
             <h3 className="text-h3 font-bold mb-3">Sections ({sections.length})</h3>
             {sections.length === 0 ? (
-              <p className="text-small text-text-muted">No sections yet. Switch to "Add Sections" tab to add some.</p>
+              <p className="text-small text-text-muted">No sections yet. Switch to &quot;Add Sections&quot; tab to add some.</p>
             ) : (
               <div className="space-y-2">
                 {sections.sort((a, b) => a.display_order - b.display_order).map((s, i) => (
@@ -244,7 +245,26 @@ export default function TemplateEditorPage() {
                   <h3 className="text-small font-bold">Live Preview</h3>
                   <p className="text-caption text-text-muted">Sample data — matches final PDF</p>
                 </div>
-                {status === "draft" && <Badge variant="warning">Draft</Badge>}
+                <div className="flex items-center gap-2">
+                  {status === "draft" && <Badge variant="warning">Draft</Badge>}
+                  {/* The same ReportCardUI, rendered to A4 by html2pdf — not a
+                      screenshot, so what opens is exactly what schools receive. */}
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      try {
+                        await openReportCardPdfFromData(DUMMY_DATA);
+                      } catch (error) {
+                        toast.error(
+                          error instanceof Error ? error.message : "Could not open the PDF",
+                        );
+                      }
+                    }}
+                  >
+                    Open as PDF
+                  </Button>
+                </div>
               </div>
               <div className="bg-gray-100 overflow-auto" style={{ maxHeight: "65vh" }}>
                 <div style={{ transform: "scale(0.42)", transformOrigin: "top left", width: "238%", height: "238%" }}>
