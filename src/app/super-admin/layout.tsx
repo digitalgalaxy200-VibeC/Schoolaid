@@ -24,6 +24,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Schools", href: "/super-admin/schools" },
       { label: "Users", href: "/super-admin/users" },
+      // The design library existed but was reachable only by typing the URL.
+      { label: "Report Card Designs", href: "/super-admin/templates" },
     ],
   },
   {
