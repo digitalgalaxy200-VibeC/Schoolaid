@@ -3,6 +3,7 @@ import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { verifySchoolOwnership, componentBelongsToSchool } from "@/lib/tenant-ownership";
 import { readReportCardLock } from "@/lib/report-card";
+import { cbtOwnedComponents } from "@/lib/cbt/component-ownership";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
@@ -51,7 +52,7 @@ async function logScoreChange(
 
 export async function GET(request: Request) {
   const { authorized, school_id, userId, all_classes } = await verifyTeacher();
-  if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!authorized || !school_id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { searchParams } = new URL(request.url);
   const termId = searchParams.get("term_id");
   const classId = searchParams.get("class_id");
@@ -138,7 +139,24 @@ export async function GET(request: Request) {
     id: c.id, name: c.name, maximum_score: c.maximum_score, display_order: c.display_order,
   }));
 
-  return NextResponse.json({ students: students || [], components: normalizedComponents, scores: normalizedScores });
+  // Which columns are owned by a CBT for this class + subject + term. Only a
+  // PUBLISHED paper (or one that has already pushed a result) locks its column
+  // — see `cbtOwnedComponents`. A draft/review paper locks nothing.
+  const cbtComponents = subjectId
+    ? await cbtOwnedComponents(supabase, {
+        schoolId: school_id,
+        classId,
+        subjectId,
+        termId,
+      })
+    : [];
+
+  return NextResponse.json({
+    students: students || [],
+    components: normalizedComponents,
+    scores: normalizedScores,
+    cbt_components: cbtComponents,
+  });
 }
 
 export async function POST(request: Request) {
@@ -240,6 +258,29 @@ export async function POST(request: Request) {
         },
         { status: 423 },
       );
+    }
+
+    // A column with a PUBLISHED CBT is written by CBT alone. A draft or review
+    // paper owns nothing yet, so its column stays editable. The slot is resolved
+    // from the STUDENT's class, not the body.
+    const slotClassId = (studentRow?.class_id as string) ?? class_id ?? null;
+    if (componentId && slotClassId && term_id) {
+      const cbtOwned = await cbtOwnedComponents(supabase, {
+        schoolId: school_id,
+        classId: slotClassId,
+        subjectId: subject_id ?? null,
+        termId: term_id,
+      });
+      if (cbtOwned.includes(componentId)) {
+        return NextResponse.json(
+          {
+            error:
+              "This column is marked by a published CBT paper, so it cannot be entered here. " +
+              "Correct the score on the CBT marking screen instead.",
+          },
+          { status: 409 },
+        );
+      }
     }
 
     // Check if a score already exists for this student + component + term + subject

@@ -31,6 +31,10 @@ function ScoresContent() {
   const [students, setStudents] = useState<any[]>([]);
   const [components, setComponents] = useState<any[]>([]);
   const [scores, setScores] = useState<any[]>([]);
+  // Components whose marks come from a PUBLISHED CBT paper. Read-only here: the
+  // CBT is the single source for that column (see `cbtOwnedComponents`). A
+  // draft/review paper owns nothing, so its column stays editable.
+  const [cbtComponents, setCbtComponents] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -94,6 +98,7 @@ function ScoresContent() {
     setSubjectId("");
     setStudents([]);
     setComponents([]);
+    setCbtComponents([]);
     setScores([]);
     fetch(`/api/teacher/class-subjects?class_id=${classId}`)
       .then((r) => { if (!r.ok) throw new Error("Failed to load subjects"); return r.json(); })
@@ -120,6 +125,7 @@ function ScoresContent() {
     if (!res.ok) {
       setStudents([]);
       setComponents([]);
+      setCbtComponents([]);
       setScores([]);
       setLoading(false);
       toast.error("Could not load marks", data.error || `Server error (${res.status}). Please try again.`);
@@ -127,6 +133,7 @@ function ScoresContent() {
     }
     setStudents(data.students || []);
     setComponents(data.components || []);
+    setCbtComponents(Array.isArray(data.cbt_components) ? data.cbt_components : []);
 
     // Check for existing draft
     const draft = loadScoresDraft();
@@ -156,6 +163,8 @@ function ScoresContent() {
     scores.find((s) => s.student_id === studentId && s.component_id === componentId)?.score ?? "";
 
   const setScore = (studentId: string, componentId: string, value: string) => {
+    // A CBT column is not editable here at all — not by typing, not by AI import.
+    if (cbtComponents.includes(componentId)) return;
     if (value !== "" && !/^\d*\.?\d*$/.test(value)) return;
     const component = components.find((c: any) => c.id === componentId);
     const numVal = parseFloat(value);
@@ -188,12 +197,14 @@ function ScoresContent() {
     setSaving(true);
     let failCount = 0;
     let skippedCount = 0;
+    let cbtCount = 0;
     for (const entry of toSave) {
       const isEmpty = entry.score === "" || entry.score === null;
       const val = isEmpty ? null : parseFloat(entry.score);
       if (val !== null && isNaN(val)) { skippedCount++; continue; }
       const component = components.find((c: any) => c.id === entry.component_id);
       if (component && val !== null && val > component.maximum_score) { skippedCount++; continue; }
+      if (cbtComponents.includes(entry.component_id)) { cbtCount++; continue; }
       const res = await fetch("/api/teacher/scores", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -204,7 +215,7 @@ function ScoresContent() {
       });
       if (!res.ok) failCount++;
     }
-    if (failCount === 0 && skippedCount === 0) {
+    if (failCount === 0 && skippedCount === 0 && cbtCount === 0) {
       setDirtyIds(new Set());
       clearScoresDraft();
       setMsg({ type: "success", text: `${toSave.length} score(s) saved` });
@@ -217,14 +228,28 @@ function ScoresContent() {
     if (skippedCount > 0) {
       toast.warning("Some marks were skipped", `${skippedCount} mark(s) were invalid or above the component maximum, so they were not saved.`);
     }
-    return failCount === 0 && skippedCount === 0;
+    if (cbtCount > 0) {
+      toast.warning(
+        "Some marks were skipped",
+        `${cbtCount} mark(s) belong to a published CBT column and can only be changed from the CBT marking screen.`,
+      );
+    }
+    return failCount === 0 && skippedCount === 0 && cbtCount === 0;
   };
 
   const handleManualSave = () => { saveDirty(); };
 
   // AI Import: feed extracted scores into existing setScore + mark dirty
   const handleAiImport = (entries: { student_id: string; component_id: string; score: string }[]) => {
+    const skipped = entries.filter((e) => cbtComponents.includes(e.component_id)).length;
+    if (skipped > 0) {
+      toast.warning(
+        "Some marks were skipped",
+        `${skipped} mark(s) belong to a published CBT column and can only be changed from the CBT marking screen.`,
+      );
+    }
     for (const entry of entries) {
+      if (cbtComponents.includes(entry.component_id)) continue;
       // Use existing setScore logic — validates against max_score, marks dirty
       setScores((prev) => {
         const idx = prev.findIndex((s) => s.student_id === entry.student_id && s.component_id === entry.component_id);
@@ -351,6 +376,13 @@ function ScoresContent() {
         <Card variant="default" className="shadow-sm"><p className="text-small text-text-muted py-8 text-center">No assessment components configured for this class. Go to Assessment Config to set up CA1, Exam, etc.</p></Card>
       )}
 
+      {!loading && cbtComponents.length > 0 && (
+        <p className="text-caption text-text-secondary">
+          Columns marked <span className="font-semibold text-text-primary">CBT</span> are marked by a
+          published CBT paper and cannot be edited here — correct them on the CBT marking screen.
+        </p>
+      )}
+
       {/* Mark Entry Table */}
       {!loading && classId && students.length > 0 && components.length > 0 && (
         <div className="w-full overflow-x-auto pb-4">
@@ -366,6 +398,12 @@ function ScoresContent() {
                       {c.name}
                       <br />
                       <span className="font-normal opacity-75 text-[10px]">Max: {c.maximum_score}</span>
+                      {cbtComponents.includes(c.id) && (
+                        <>
+                          <br />
+                          <span className="font-normal text-[10px] uppercase tracking-wide">CBT</span>
+                        </>
+                      )}
                     </th>
                   ))}
                   <th className="text-center px-3 tablet:px-4 py-3 font-semibold bg-primary-dark text-xs tablet:text-sm leading-tight min-w-[60px]">
@@ -387,6 +425,7 @@ function ScoresContent() {
                         {s.profiles?.full_name || "—"}
                       </td>
                       {components.map((c: any) => {
+                        const cbt = cbtComponents.includes(c.id);
                         const val = getScore(s.id, c.id);
                         const dirty = dirtyIds.has(`${s.id}|${c.id}`);
                         return (
@@ -396,7 +435,13 @@ function ScoresContent() {
                               inputMode="decimal"
                               value={val}
                               onChange={(e) => setScore(s.id, c.id, e.target.value)}
-                              className={`w-full max-w-[4rem] mx-auto text-center px-1 tablet:px-2 py-2 min-h-[44px] rounded-sm border text-sm bg-surface focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent ${dirty ? "border-warning bg-warning-bg/30" : "border-border hover:border-border-strong"}`}
+                              disabled={cbt}
+                              title={
+                                cbt
+                                  ? "Marked by a published CBT paper — correct it on the CBT marking screen"
+                                  : undefined
+                              }
+                              className={`w-full max-w-[4rem] mx-auto text-center px-1 tablet:px-2 py-2 min-h-[44px] rounded-sm border text-sm bg-surface focus:outline-none focus:ring-2 focus:ring-accent focus:border-transparent ${cbt ? "bg-bg text-text-muted cursor-not-allowed border-border/60" : dirty ? "border-warning bg-warning-bg/30" : "border-border hover:border-border-strong"}`}
                               placeholder="-"
                               style={{ WebkitAppearance: "none", MozAppearance: "textfield" }}
                             />
