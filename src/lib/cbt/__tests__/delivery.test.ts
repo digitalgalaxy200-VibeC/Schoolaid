@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   createAttempt,
+  countUsedAttempts,
   decideStartAttempt,
   decideAnswerWrite,
   decideSubmit,
@@ -135,6 +136,65 @@ describe("decideStartAttempt", () => {
     const d = decideStartAttempt({ assessment, attempts: [open], now: NOW });
     expect(d.allowed).toBe(false);
     expect(d.allowed === false && d.code).toBe("attempt_in_progress");
+  });
+
+  it("uses the allowance (base + granted retakes) instead of max_attempts", () => {
+    const used = [1, 2, 3].map((n) =>
+      attempt({ id: `att-${n}`, attempt_number: n, status: "marked", expires_at: null }),
+    );
+    // max_attempts is 3 and all three are used; the student was granted 2 more.
+    expect(
+      decideStartAttempt({
+        assessment: { ...assessment, allowance: 5 },
+        attempts: used,
+        now: NOW,
+      }),
+    ).toEqual({ allowed: true });
+  });
+
+  it("blocks at the allowance, not at the old limit", () => {
+    const used = [1, 2, 3, 4].map((n) =>
+      attempt({ id: `att-${n}`, attempt_number: n, status: "marked", expires_at: null }),
+    );
+    const d = decideStartAttempt({
+      assessment: { ...assessment, allowance: 4 },
+      attempts: used,
+      now: NOW,
+    });
+    expect(d.allowed).toBe(false);
+    expect(d.allowed === false && d.code).toBe("no_attempts_left");
+    expect(d.allowed === false && d.reason).toContain("4 attempt(s)");
+  });
+
+  it("falls back to max_attempts when no allowance is supplied", () => {
+    const used = [1, 2, 3].map((n) =>
+      attempt({ id: `att-${n}`, attempt_number: n, status: "marked", expires_at: null }),
+    );
+    const d = decideStartAttempt({ assessment, attempts: used, now: NOW });
+    expect(d.allowed).toBe(false);
+    expect(d.allowed === false && d.code).toBe("no_attempts_left");
+  });
+
+  it("never lets a grant bypass the paper's own status", () => {
+    const d = decideStartAttempt({
+      assessment: { ...assessment, status: "draft", allowance: 50 },
+      attempts: [],
+      now: NOW,
+    });
+    expect(d.allowed).toBe(false);
+    expect(d.allowed === false && d.code).toBe("not_published");
+  });
+});
+
+describe("countUsedAttempts", () => {
+  it("counts every status except invalidated", () => {
+    const attempts = [
+      attempt({ status: "marked" }),
+      attempt({ status: "submitted" }),
+      attempt({ status: "in_progress" }),
+      attempt({ status: "invalidated" }),
+    ];
+    expect(countUsedAttempts(attempts)).toBe(3);
   });
 });
 

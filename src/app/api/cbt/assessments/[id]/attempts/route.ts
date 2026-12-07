@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { assessmentFailure, actorGate, jsonError, openClientOr503 } from "@/lib/cbt/api";
 import { authorizeCbtAssessment, createCbtLookups } from "@/lib/cbt/authz";
 import { createAttempt, decideStartAttempt, loadAttempts } from "@/lib/cbt/delivery";
+import { loadAttemptGrants, resolveAllowance } from "@/lib/cbt/grants";
 import { readQuestionMediaMap } from "@/lib/cbt/media";
 import { getServiceClient } from "@/lib/supabase/service";
 import type { QuestionType } from "@/lib/cbt/attempt";
@@ -68,6 +69,23 @@ export async function POST(request: Request, { params }: Params) {
     .maybeSingle();
   if (!runtime) return jsonError(404, "assessment not found");
 
+  // The bank and the question snapshots are read with the service client —
+  // students may not read those. Individual retake grants are staff bookkeeping
+  // too, so the same client counts them. This is NOT an authorization shortcut:
+  // the student id comes from their own profile above, and the grant read names
+  // the school and this assessment explicitly.
+  const service = getServiceClient();
+
+  // Migration 085 may not be applied yet. `loadAttemptGrants` then returns an
+  // empty list, so the allowance falls back to `max_attempts` — identical to the
+  // behaviour before grants existed.
+  const grants = await loadAttemptGrants(service, {
+    schoolId: actor.schoolId,
+    assessmentId,
+    studentIds: [student.studentId],
+  });
+  const allowance = resolveAllowance(Number(runtime.max_attempts), grants);
+
   // The paper's sections, frozen into the attempt below. Read separately and
   // tolerantly: the `sections` column arrives with migration 062, and an
   // un-migrated database should mean "no section headers", not a student who
@@ -95,6 +113,7 @@ export async function POST(request: Request, { params }: Params) {
       id: assessmentId,
       status: runtime.status,
       max_attempts: Number(runtime.max_attempts),
+      allowance,
       time_limit_minutes: runtime.time_limit_minutes ?? null,
       official_attempt_rule: runtime.official_attempt_rule,
     },
@@ -113,7 +132,6 @@ export async function POST(request: Request, { params }: Params) {
   }
 
   // The bank is read with the service client — students may not read it.
-  const service = getServiceClient();
 
   const { data: links } = await service
     .from("cbt_assessment_questions")
