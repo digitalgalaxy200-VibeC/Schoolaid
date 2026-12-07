@@ -96,6 +96,13 @@ type AttemptDetail = {
     answer_text: string | null;
     awarded_marks: number | null;
   }[];
+  /** Staff only; null for a student or an attempt that is not marked yet. */
+  result: {
+    total_score: number | string;
+    max_score: number | string;
+    percentage: number | string | null;
+    is_official: boolean;
+  } | null;
 };
 
 const STATUS_VARIANT: Record<string, "default" | "info" | "success" | "warning"> = {
@@ -123,6 +130,12 @@ export default function MarkingPage() {
   const [awards, setAwards] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
   const [overriding, setOverriding] = useState<string | null>(null);
+
+  // Correcting the FINAL total of a marked attempt. Separate from `awards` above:
+  // this changes the result, not an answer, and is audited with a reason.
+  const [scoreDraft, setScoreDraft] = useState("");
+  const [scoreReason, setScoreReason] = useState("");
+  const [savingScore, setSavingScore] = useState(false);
 
   const [preview, setPreview] = useState<{
     would_write: number;
@@ -170,6 +183,8 @@ export default function MarkingPage() {
     setDetail(null);
     setNote("");
     setAwards({});
+    setScoreDraft("");
+    setScoreReason("");
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/cbt/attempts/${attempt.id}`);
@@ -345,6 +360,68 @@ export default function MarkingPage() {
       toast.error("Could not reach the server.");
     } finally {
       setPublishingId(null);
+    }
+  };
+
+  /**
+   * Corrects the attempt's FINAL total (not an answer). The server validates it
+   * against the paper's maximum, refuses while the report card is locked, and
+   * writes an audited correction with the reason.
+   */
+  const correctScore = async () => {
+    if (!attemptId || !detail?.result) return;
+    const raw = scoreDraft.trim();
+    if (raw === "") {
+      toast.error("Enter the corrected total");
+      return;
+    }
+    const value = Number(raw);
+    const max = Number(detail.result.max_score);
+    if (!Number.isFinite(value) || value < 0) {
+      toast.error("Enter a valid total");
+      return;
+    }
+    if (max > 0 && value > max) {
+      toast.error(`The total cannot exceed the paper's ${max} marks`);
+      return;
+    }
+    if (scoreReason.trim().length < 5) {
+      toast.error("Add a short reason — every correction is recorded");
+      return;
+    }
+
+    setSavingScore(true);
+    try {
+      const res = await fetch(`/api/cbt/attempts/${attemptId}/correct-score`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ new_score: value, reason: scoreReason.trim() }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not correct the score");
+        return;
+      }
+
+      toast.success(
+        "Score corrected",
+        body.pushed_to_report_card
+          ? `${body.total_score}/${body.max_score} recorded. Publish this result again to update the report card.`
+          : `${body.total_score}/${body.max_score} recorded.`,
+      );
+      setScoreDraft("");
+      setScoreReason("");
+
+      // Re-read the attempt so the numbers on this panel agree with the server,
+      // and refresh the list so the Total column moves too.
+      const fresh = await fetch(`/api/cbt/attempts/${attemptId}`);
+      const freshBody = await fresh.json().catch(() => ({}));
+      if (fresh.ok) setDetail(freshBody as AttemptDetail);
+      await load();
+    } catch {
+      toast.error("Could not reach the server.");
+    } finally {
+      setSavingScore(false);
     }
   };
 
@@ -774,6 +851,61 @@ export default function MarkingPage() {
                 )}
               </div>
             </div>
+
+            {detail.attempt.status === "marked" && detail.result && (
+              <div className="rounded-lg border border-border px-3 py-3 space-y-3">
+                <div>
+                  <p className="text-body font-semibold text-text-primary">
+                    Correct the final score
+                  </p>
+                  <p className="text-caption text-text-secondary mt-1">
+                    Current total:{" "}
+                    <span className="font-mono text-text-primary">
+                      {detail.result.total_score}/{detail.result.max_score}
+                    </span>
+                    . This changes the result only — the answers stay as they were, and the
+                    correction is recorded with your reason.
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2 tablet:flex-row tablet:items-end">
+                  <div className="w-full tablet:w-32">
+                    <label className="text-caption font-semibold text-text-secondary">
+                      New total
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={Number(detail.result.max_score)}
+                      step={0.5}
+                      value={scoreDraft}
+                      onChange={(e) => setScoreDraft(e.target.value)}
+                      placeholder={String(detail.result.total_score)}
+                      className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label className="text-caption font-semibold text-text-secondary">
+                      Reason
+                    </label>
+                    <input
+                      type="text"
+                      value={scoreReason}
+                      onChange={(e) => setScoreReason(e.target.value)}
+                      placeholder="e.g. Question 12 mis-keyed — +5 awarded"
+                      className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
+                    />
+                  </div>
+                  <Button
+                    variant="secondary"
+                    className="w-full tablet:w-auto"
+                    loading={savingScore}
+                    onClick={() => void correctScore()}
+                  >
+                    Save corrected score
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {theoryQuestions.length === 0 ? (
               <p className="text-body text-text-secondary">
