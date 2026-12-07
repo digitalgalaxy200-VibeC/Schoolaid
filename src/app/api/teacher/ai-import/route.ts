@@ -3,6 +3,7 @@ import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { validateUpload, type ValidatedUpload } from "@/lib/ai/uploads";
 import { DEEPSEEK_MODEL } from "@/lib/ai/deepseek-model";
+import { cbtOwnedComponents } from "@/lib/cbt/component-ownership";
 
 // ── Fuzzy matching ──────────────────────────────────────────────
 function levenshtein(a: string, b: string): number {
@@ -480,6 +481,18 @@ export async function PUT(request: Request) {
     const { data: roster } = await supabase.from("students").select("id").eq("school_id", school_id).eq("class_id", canonicalClassId);
     const rosterIds = new Set((roster || []).map((r) => r.id));
 
+    // Columns owned by a PUBLISHED CBT are CBT-only. A draft/review paper owns
+    // nothing. Imported marks for owned components are skipped rather than
+    // overwriting the CBT result.
+    const cbtComponents = new Set(
+      await cbtOwnedComponents(supabase, {
+        schoolId: school_id,
+        classId: canonicalClassId,
+        subjectId: canonicalSubjectId,
+        termId: canonicalTermId,
+      }),
+    );
+
     let saved = 0;
     let skipped = 0;
     const errors: string[] = [];
@@ -490,6 +503,12 @@ export async function PUT(request: Request) {
         if (!rosterIds.has(entry.student_id) || entry.class_id !== canonicalClassId || entry.subject_id !== canonicalSubjectId || entry.term_id !== canonicalTermId) {
           skipped++;
           errors.push(`${entry.student_id}: student not in class or entry does not match the import`);
+          continue;
+        }
+        // A published CBT column cannot be imported into: the CBT is its source.
+        if (entry.component_id && cbtComponents.has(entry.component_id)) {
+          skipped++;
+          errors.push(`${entry.student_id}: that column is marked by a published CBT paper and cannot be imported here`);
           continue;
         }
         // Validate: check existing score
