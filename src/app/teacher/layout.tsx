@@ -5,7 +5,7 @@ import { Button, Card } from "@/components/ui";
 import { APP_VERSION } from "@/lib/version";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 
-type NavItem = { label: string; href: string; icon: string; classTeacherOnly?: boolean; cbtOnly?: boolean; short?: string };
+type NavItem = { label: string; href: string; icon: string; classTeacherOnly?: boolean; cbtOnly?: boolean; attendanceOnly?: boolean; short?: string };
 type NavGroup = { group: string; items: NavItem[] };
 
 const NAV_GROUPS: NavGroup[] = [
@@ -20,7 +20,7 @@ const NAV_GROUPS: NavGroup[] = [
     group: "MY ACADEMICS",
     items: [
       { label: "Students", href: "/teacher/students", icon: "M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" },
-      { label: "Attendance", href: "/teacher/attendance", classTeacherOnly: true, icon: "M8 7V3m8 4V3m-9 8h10m-6 4l2 2 4-4M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" },
+      { label: "Attendance", href: "/teacher/attendance", classTeacherOnly: true, attendanceOnly: true, icon: "M8 7V3m8 4V3m-9 8h10m-6 4l2 2 4-4M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" },
     ]
   },
   {
@@ -58,6 +58,9 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
   // Whether this school has CBT. Advisory only: it hides menu entries. The
   // /teacher/cbt screens and every CBT API enforce the flag themselves.
   const [cbtEnabled, setCbtEnabled] = useState(false);
+  // Attendance is ON unless the school's feature row says otherwise, so it starts
+  // true and is only switched off by an explicit answer from the server.
+  const [attendanceEnabled, setAttendanceEnabled] = useState(true);
 
   const [showPw, setShowPw] = useState(false);
   const [newPw, setNewPw] = useState("");
@@ -112,6 +115,11 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
     fetch("/api/teacher/cbt/status")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => setCbtEnabled(d?.enabled === true))
+      .catch(() => {});
+
+    fetch("/api/teacher/attendance/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setAttendanceEnabled(d?.enabled !== false))
       .catch(() => {});
   }, []);
 
@@ -170,7 +178,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
   ]
     .map((href) => ALL_NAV.find((item) => item.href === href))
     .filter((item): item is NavItem => Boolean(item))
-    .filter((item) => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled));
+    .filter((item) => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled) && (!item.attendanceOnly || attendanceEnabled));
 
   return (
     <div className="min-h-screen bg-bg flex flex-col tablet:flex-row">
@@ -206,7 +214,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
         </div>
         <nav className="flex-1 p-3 space-y-1 overflow-auto">
           {!collapsed && NAV_GROUPS.map(group => {
-            const visibleItems = group.items.filter(item => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled));
+            const visibleItems = group.items.filter(item => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled) && (!item.attendanceOnly || attendanceEnabled));
             if (visibleItems.length === 0) return null;
             const isExpanded = expandedGroups.has(group.group);
             const hasActiveChild = visibleItems.some(item => pathname === item.href || pathname.startsWith(item.href + "/"));
@@ -246,7 +254,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
             );
           })}
           {/* Collapsed mode: just icons */}
-          {collapsed && NAV_GROUPS.flatMap(g => g.items).filter(item => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled)).map(item => {
+          {collapsed && NAV_GROUPS.flatMap(g => g.items).filter(item => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled) && (!item.attendanceOnly || attendanceEnabled)).map(item => {
             const active = pathname === item.href || pathname.startsWith(item.href + "/");
             return (
               <button key={item.href} onClick={() => router.push(item.href)} title={item.label}
@@ -287,7 +295,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
             <div className="flex-1 overflow-auto p-2 space-y-3">
               {NAV_GROUPS.map((group) => {
                 const visibleItems = group.items.filter(
-                  (item) => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled),
+                  (item) => (!item.classTeacherOnly || isClassTeacher) && (!item.cbtOnly || cbtEnabled) && (!item.attendanceOnly || attendanceEnabled),
                 );
                 if (visibleItems.length === 0) return null;
                 return (

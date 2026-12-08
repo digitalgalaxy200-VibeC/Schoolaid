@@ -53,6 +53,9 @@ export default function SchoolsPage() {
   const [cbtFeatures, setCbtFeatures] = useState<Record<string, boolean>>({});
   const [websiteFeatures, setWebsiteFeatures] = useState<Record<string, boolean>>({});
   const [financeFeatures, setFinanceFeatures] = useState<Record<string, boolean>>({});
+  // Attendance defaults to ON when there is no row, so absence must not be read
+  // as "off" in this table (see lib/attendance/entitlement.ts).
+  const [attendanceFeatures, setAttendanceFeatures] = useState<Record<string, boolean>>({});
   // `${schoolId}:${featureKey}` — one switch spinning at a time.
   const [togglingFlag, setTogglingFlag] = useState<string | null>(null);
 
@@ -63,16 +66,19 @@ export default function SchoolsPage() {
       const cbtMap: Record<string,boolean> = {};
       const websiteMap: Record<string,boolean> = {};
       const financeMap: Record<string,boolean> = {};
+      const attendanceMap: Record<string,boolean> = {};
       (Array.isArray(data)?data:[]).forEach((f:any) => {
         if (f.feature_key === "ai_import") map[f.school_id] = f.is_enabled;
         if (f.feature_key === "cbt") cbtMap[f.school_id] = f.is_enabled;
         if (f.feature_key === "website") websiteMap[f.school_id] = f.is_enabled;
         if (f.feature_key === "finance") financeMap[f.school_id] = f.is_enabled;
+        if (f.feature_key === "attendance") attendanceMap[f.school_id] = f.is_enabled;
       });
       setFeatures(map);
       setCbtFeatures(cbtMap);
       setWebsiteFeatures(websiteMap);
       setFinanceFeatures(financeMap);
+      setAttendanceFeatures(attendanceMap);
     }).catch(()=>{});
   }, [tab]);
 
@@ -126,6 +132,7 @@ export default function SchoolsPage() {
       if (featureKey === "cbt") setCbtFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       if (featureKey === "website") setWebsiteFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       if (featureKey === "finance") setFinanceFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
+      if (featureKey === "attendance") setAttendanceFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       setMessage({ type: "success", text: `${label} ${enabled ? "enabled" : "disabled"} for this school.` });
     } catch (err) {
       setMessage({
@@ -236,6 +243,9 @@ export default function SchoolsPage() {
                   <th className="text-center px-2 py-3 font-mono text-caption uppercase text-text-muted min-w-[100px]">
                     Finance
                   </th>
+                  <th className="text-center px-2 py-3 font-mono text-caption uppercase text-text-muted min-w-[120px]">
+                    Attendance
+                  </th>
                   <th className="text-right px-4 py-3 font-mono text-caption uppercase text-text-muted min-w-[120px]">
                     Actions
                   </th>
@@ -311,6 +321,21 @@ export default function SchoolsPage() {
                         onClick={() => handleToggleFeatureFlag(s.id, "finance", "Finance", !financeFeatures[s.id])}
                         title={financeFeatures[s.id] ? "Finance is on for this school" : "Finance is off for this school"}
                       />
+                    </td>
+                    <td className="px-2 py-3 text-center" onClick={(e) => e.stopPropagation()}>
+                      {(() => {
+                        // No row means ON for attendance, so only an explicit
+                        // false renders as off.
+                        const on = attendanceFeatures[s.id] !== false;
+                        return (
+                          <FlagToggle
+                            enabled={on}
+                            toggling={togglingFlag === `${s.id}:attendance`}
+                            onClick={() => handleToggleFeatureFlag(s.id, "attendance", "Attendance", !on)}
+                            title={on ? "Attendance is on for this school" : "Attendance is off for this school"}
+                          />
+                        );
+                      })()}
                     </td>
                     <td
                       className="px-4 py-3 text-right"
