@@ -52,6 +52,7 @@ export default function SchoolsPage() {
   const [features, setFeatures] = useState<Record<string, boolean>>({}); // ai_import
   const [cbtFeatures, setCbtFeatures] = useState<Record<string, boolean>>({});
   const [websiteFeatures, setWebsiteFeatures] = useState<Record<string, boolean>>({});
+  const [financeFeatures, setFinanceFeatures] = useState<Record<string, boolean>>({});
   // `${schoolId}:${featureKey}` — one switch spinning at a time.
   const [togglingFlag, setTogglingFlag] = useState<string | null>(null);
 
@@ -61,14 +62,17 @@ export default function SchoolsPage() {
       const map: Record<string,boolean> = {};
       const cbtMap: Record<string,boolean> = {};
       const websiteMap: Record<string,boolean> = {};
+      const financeMap: Record<string,boolean> = {};
       (Array.isArray(data)?data:[]).forEach((f:any) => {
         if (f.feature_key === "ai_import") map[f.school_id] = f.is_enabled;
         if (f.feature_key === "cbt") cbtMap[f.school_id] = f.is_enabled;
         if (f.feature_key === "website") websiteMap[f.school_id] = f.is_enabled;
+        if (f.feature_key === "finance") financeMap[f.school_id] = f.is_enabled;
       });
       setFeatures(map);
       setCbtFeatures(cbtMap);
       setWebsiteFeatures(websiteMap);
+      setFinanceFeatures(financeMap);
     }).catch(()=>{});
   }, [tab]);
 
@@ -121,6 +125,7 @@ export default function SchoolsPage() {
       if (featureKey === "ai_import") setFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       if (featureKey === "cbt") setCbtFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       if (featureKey === "website") setWebsiteFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
+      if (featureKey === "finance") setFinanceFeatures((prev) => ({ ...prev, [schoolId]: enabled }));
       setMessage({ type: "success", text: `${label} ${enabled ? "enabled" : "disabled"} for this school.` });
     } catch (err) {
       setMessage({
@@ -228,6 +233,9 @@ export default function SchoolsPage() {
                   <th className="text-center px-2 py-3 font-mono text-caption uppercase text-text-muted min-w-[140px]">
                     Website
                   </th>
+                  <th className="text-center px-2 py-3 font-mono text-caption uppercase text-text-muted min-w-[100px]">
+                    Finance
+                  </th>
                   <th className="text-right px-4 py-3 font-mono text-caption uppercase text-text-muted min-w-[120px]">
                     Actions
                   </th>
@@ -295,6 +303,14 @@ export default function SchoolsPage() {
                           </a>
                         )}
                       </div>
+                    </td>
+                    <td className="px-2 py-3 text-center" onClick={(e) => e.stopPropagation()}>
+                      <FlagToggle
+                        enabled={financeFeatures[s.id] === true}
+                        toggling={togglingFlag === `${s.id}:finance`}
+                        onClick={() => handleToggleFeatureFlag(s.id, "finance", "Finance", !financeFeatures[s.id])}
+                        title={financeFeatures[s.id] ? "Finance is on for this school" : "Finance is off for this school"}
+                      />
                     </td>
                     <td
                       className="px-4 py-3 text-right"

@@ -174,6 +174,11 @@ export type DashboardSummary = {
   readiness: ReadinessRow[];
   attendance: TodayAttendance;
   setup: SetupChecklist | null;
+  /**
+   * Which modules this school is entitled to. Absent means OFF — the dashboard
+   * renders nothing for a module it has not been given.
+   */
+  features?: { finance: boolean };
   generatedAt: string;
 };
 

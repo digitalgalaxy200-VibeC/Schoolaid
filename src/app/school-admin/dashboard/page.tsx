@@ -136,10 +136,15 @@ export default function SchoolAdminDashboard() {
   }, [reloadKey]);
 
   const termId = summary?.term?.id ?? null;
+  // Home shows a module only when the school has been given it. Absent = off.
+  const financeEnabled = summary?.features?.finance === true;
   const finance = financeState?.termId === termId ? financeState.data : null;
 
   useEffect(() => {
-    if (!termId) return;
+    if (!termId || !financeEnabled) {
+      setFinanceState(null);
+      return;
+    }
     let cancelled = false;
 
     fetch(`/api/school-admin/finance/dashboard?term_id=${encodeURIComponent(termId)}`)
@@ -154,7 +159,7 @@ export default function SchoolAdminDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [termId]);
+  }, [termId, financeEnabled]);
 
   const openTeacherView = async () => {
     setOpeningTeacherView(true);
@@ -218,7 +223,7 @@ export default function SchoolAdminDashboard() {
     pendingCards.length +
     studentsWithoutClass +
     unmarkedAttendance.length +
-    (outstanding > 0 ? 1 : 0);
+    (financeEnabled && outstanding > 0 ? 1 : 0);
 
   const measured = summary.readiness.filter((row) => row.percent !== null);
   const overallReadiness =
@@ -320,7 +325,7 @@ export default function SchoolAdminDashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 desktop:grid-cols-5 gap-3">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${financeEnabled ? "desktop:grid-cols-5" : "desktop:grid-cols-4"} gap-3`}>
           <AttentionCard
             label="Classes missing marks"
             value={missingScores.length}
@@ -365,19 +370,21 @@ export default function SchoolAdminDashboard() {
             href="/school-admin/teachers"
             action="Follow up"
           />
-          <AttentionCard
-            label="Outstanding fees this term"
-            value={finance ? finance.outstanding : "—"}
-            hint={
-              finance
-                ? `${finance.student_counts.unpaid + finance.student_counts.partial} of ${finance.student_counts.total} students have a balance`
-                : term
-                  ? "Loading fee figures…"
-                  : "Needs an active term"
-            }
-            href="/school-admin/finance"
-            action="Open finance"
-          />
+          {financeEnabled && (
+            <AttentionCard
+              label="Outstanding fees this term"
+              value={finance ? finance.outstanding : "—"}
+              hint={
+                finance
+                  ? `${finance.student_counts.unpaid + finance.student_counts.partial} of ${finance.student_counts.total} students have a balance`
+                  : term
+                    ? "Loading fee figures…"
+                    : "Needs an active term"
+              }
+              href="/school-admin/finance"
+              action="Open finance"
+            />
+          )}
         </div>
       </section>
 
@@ -421,7 +428,8 @@ export default function SchoolAdminDashboard() {
         </Card>
 
         <div className="space-y-4">
-        {/* Fees */}
+        {/* Fees — only for schools with the finance entitlement. */}
+        {financeEnabled && (
         <Card variant="default" padding="md">
           <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
             <div>
@@ -469,6 +477,7 @@ export default function SchoolAdminDashboard() {
             </div>
           )}
         </Card>
+        )}
 
         {/* Today's daily register */}
         <Card variant="default" padding="md">
