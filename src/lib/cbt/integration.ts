@@ -173,17 +173,36 @@ export async function resolveAssessmentComponent(args: {
  */
 export async function loadExistingScores(
   supabase: SupabaseClient,
-  args: { schoolId: string; termId: string; componentId: string; studentIds: string[] },
+  args: {
+    schoolId: string;
+    termId: string;
+    componentId: string;
+    /** The SUBJECT whose marks are being looked at. Omitted rows are matched
+     *  to a null subject. */
+    subjectId: string | null;
+    studentIds: string[];
+  },
 ): Promise<{ student_id: string; score: number; managed_by_cbt: boolean }[]> {
   if (args.studentIds.length === 0) return [];
 
-  const { data: scores } = await supabase
+  // SUBJECT IS PART OF THE KEY. A component row (e.g. "Exam") is shared by every
+  // subject in the class, so without this filter the CBT read the Exam marks of
+  // French, ICT, C.C.A … as if they were its own and reported them as conflicts
+  // ("a manually entered score already exists") for students whose CBT column was
+  // in fact empty. The write below has always been subject-scoped and the unique
+  // constraint is (student_id, component_id, term_id, subject_id); the read has
+  // to match it.
+  let query = supabase
     .from("student_scores")
     .select("id, student_id, score")
     .eq("school_id", args.schoolId)
     .eq("term_id", args.termId)
-    .eq("component_id", args.componentId)
-    .in("student_id", args.studentIds);
+    .eq("component_id", args.componentId);
+  query = args.subjectId
+    ? query.eq("subject_id", args.subjectId)
+    : query.is("subject_id", null);
+
+  const { data: scores } = await query.in("student_id", args.studentIds);
 
   const rows = (scores ?? []) as { id: string; student_id: string; score: number }[];
   if (rows.length === 0) return [];
@@ -261,6 +280,7 @@ export async function pushOfficialResults(
     schoolId,
     termId,
     componentId: component.id,
+    subjectId,
     studentIds: results.map((r) => r.studentId),
   });
 
