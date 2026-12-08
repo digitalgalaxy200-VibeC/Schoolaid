@@ -131,11 +131,18 @@ export default function MarkingPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [overriding, setOverriding] = useState<string | null>(null);
 
-  // Correcting the FINAL total of a marked attempt. Separate from `awards` above:
-  // this changes the result, not an answer, and is audited with a reason.
-  const [scoreDraft, setScoreDraft] = useState("");
-  const [scoreReason, setScoreReason] = useState("");
-  const [savingScore, setSavingScore] = useState(false);
+  // Correcting the FINAL total: its own small dialog, opened from a student's
+  // Actions menu. This changes the result, not an answer, and is audited.
+  const [correctTarget, setCorrectTarget] = useState<{
+    student: WorklistStudent;
+    attempt: WorklistAttempt;
+  } | null>(null);
+  const [correctValue, setCorrectValue] = useState("");
+  const [correctReason, setCorrectReason] = useState("");
+  const [savingCorrect, setSavingCorrect] = useState(false);
+  // One Actions menu per student instead of a row tap: most users are on a
+  // phone, where a whole row is not an obvious (or easy) target.
+  const [actionsFor, setActionsFor] = useState<WorklistStudent | null>(null);
 
   const [preview, setPreview] = useState<{
     would_write: number;
@@ -183,8 +190,6 @@ export default function MarkingPage() {
     setDetail(null);
     setNote("");
     setAwards({});
-    setScoreDraft("");
-    setScoreReason("");
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/cbt/attempts/${attempt.id}`);
@@ -225,8 +230,8 @@ export default function MarkingPage() {
       toast.error("Enter the marks to award");
       return;
     }
-    if (note.trim().length < 5) {
-      toast.error("Add a short note — every mark needs a reason on record");
+    if (note.trim() === "") {
+      toast.error("Add a reason — every mark needs one on record");
       return;
     }
 
@@ -270,8 +275,8 @@ export default function MarkingPage() {
   };
 
   const makeOfficial = async (student: WorklistStudent, attempt: WorklistAttempt) => {
-    if (note.trim().length < 5) {
-      toast.error("Add a short note explaining why this attempt stands");
+    if (note.trim() === "") {
+      toast.error("Add a reason explaining why this attempt stands");
       return;
     }
     setOverriding(attempt.id);
@@ -364,19 +369,29 @@ export default function MarkingPage() {
   };
 
   /**
-   * Corrects the attempt's FINAL total (not an answer). The server validates it
-   * against the paper's maximum, refuses while the report card is locked, and
-   * writes an audited correction with the reason.
+   * Opens the small "correct the final score" dialog for one attempt.
    */
-  const correctScore = async () => {
-    if (!attemptId || !detail?.result) return;
-    const raw = scoreDraft.trim();
+  const openCorrection = (student: WorklistStudent, attempt: WorklistAttempt) => {
+    setActionsFor(null);
+    setCorrectTarget({ student, attempt });
+    setCorrectValue(attempt.total_score === null ? "" : String(attempt.total_score));
+    setCorrectReason("");
+  };
+
+  /**
+   * Saves a corrected final total. The server validates it against the paper's
+   * maximum, refuses while the report card is locked, and records the reason.
+   */
+  const saveCorrection = async () => {
+    if (!correctTarget) return;
+    const { attempt } = correctTarget;
+    const raw = correctValue.trim();
     if (raw === "") {
       toast.error("Enter the corrected total");
       return;
     }
     const value = Number(raw);
-    const max = Number(detail.result.max_score);
+    const max = attempt.max_score === null ? 0 : Number(attempt.max_score);
     if (!Number.isFinite(value) || value < 0) {
       toast.error("Enter a valid total");
       return;
@@ -385,17 +400,19 @@ export default function MarkingPage() {
       toast.error(`The total cannot exceed the paper's ${max} marks`);
       return;
     }
-    if (scoreReason.trim().length < 5) {
-      toast.error("Add a short reason — every correction is recorded");
+    // Any non-empty reason is accepted; the server records it verbatim. The old
+    // 5-character rule rejected perfectly good reasons like "+5".
+    if (correctReason.trim() === "") {
+      toast.error("Add a reason — it is recorded with the correction");
       return;
     }
 
-    setSavingScore(true);
+    setSavingCorrect(true);
     try {
-      const res = await fetch(`/api/cbt/attempts/${attemptId}/correct-score`, {
+      const res = await fetch(`/api/cbt/attempts/${attempt.id}/correct-score`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ new_score: value, reason: scoreReason.trim() }),
+        body: JSON.stringify({ new_score: value, reason: correctReason.trim() }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -409,19 +426,20 @@ export default function MarkingPage() {
           ? `${body.total_score}/${body.max_score} recorded. Publish this result again to update the report card.`
           : `${body.total_score}/${body.max_score} recorded.`,
       );
-      setScoreDraft("");
-      setScoreReason("");
-
-      // Re-read the attempt so the numbers on this panel agree with the server,
-      // and refresh the list so the Total column moves too.
-      const fresh = await fetch(`/api/cbt/attempts/${attemptId}`);
-      const freshBody = await fresh.json().catch(() => ({}));
-      if (fresh.ok) setDetail(freshBody as AttemptDetail);
+      setCorrectTarget(null);
+      setCorrectValue("");
+      setCorrectReason("");
       await load();
+      // Keep an open paper panel in step with the new total.
+      if (attemptId === attempt.id) {
+        const fresh = await fetch(`/api/cbt/attempts/${attempt.id}`);
+        const freshBody = await fresh.json().catch(() => ({}));
+        if (fresh.ok) setDetail(freshBody as AttemptDetail);
+      }
     } catch {
       toast.error("Could not reach the server.");
     } finally {
-      setSavingScore(false);
+      setSavingCorrect(false);
     }
   };
 
@@ -545,32 +563,16 @@ export default function MarkingPage() {
       key: "action",
       header: "",
       className: "w-32",
-      render: (s: WorklistStudent) => {
-        const a = standingAttempt(s);
-        if (!a || a.status === "in_progress" || a.pending_theory > 0) {
-          return <span className="text-caption text-text-disabled">—</span>;
-        }
-        if (!s.official_attempt_id) {
-          return (
-            <span
-              className="text-caption text-text-disabled"
-              title="Open the student and choose which attempt counts first"
-            >
-              —
-            </span>
-          );
-        }
-        return (
-          <Button
-            size="sm"
-            variant={s.published ? "secondary" : "primary"}
-            loading={publishingId === s.student_id}
-            onClick={() => setConfirmPublishStudent(s)}
-          >
-            {s.published ? "Republish" : "Publish"}
-          </Button>
-        );
-      },
+      render: (s: WorklistStudent) => (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="min-h-[40px]"
+          onClick={() => setActionsFor(s)}
+        >
+          Actions
+        </Button>
+      ),
     },
   ];
 
@@ -736,6 +738,14 @@ export default function MarkingPage() {
                 ) : (
                   <p className="text-caption text-text-disabled">did not sit</p>
                 )}
+
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[44px]"
+                  onClick={() => setActionsFor(s)}
+                >
+                  Actions
+                </Button>
               </div>
             );
           }}
@@ -819,10 +829,11 @@ export default function MarkingPage() {
 
         {!detailLoading && detail && (
           <div className="space-y-4">
+            {theoryQuestions.length > 0 && (
             <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
               <div>
                 <label className="text-caption font-semibold text-text-secondary">
-                  Note for this marking
+                  Reason for these marks
                 </label>
                 <input
                   type="text"
@@ -851,66 +862,14 @@ export default function MarkingPage() {
                 )}
               </div>
             </div>
-
-            {detail.attempt.status === "marked" && detail.result && (
-              <div className="rounded-lg border border-border px-3 py-3 space-y-3">
-                <div>
-                  <p className="text-body font-semibold text-text-primary">
-                    Correct the final score
-                  </p>
-                  <p className="text-caption text-text-secondary mt-1">
-                    Current total:{" "}
-                    <span className="font-mono text-text-primary">
-                      {detail.result.total_score}/{detail.result.max_score}
-                    </span>
-                    . This changes the result only — the answers stay as they were, and the
-                    correction is recorded with your reason.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-2 tablet:flex-row tablet:items-end">
-                  <div className="w-full tablet:w-32">
-                    <label className="text-caption font-semibold text-text-secondary">
-                      New total
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={Number(detail.result.max_score)}
-                      step={0.5}
-                      value={scoreDraft}
-                      onChange={(e) => setScoreDraft(e.target.value)}
-                      placeholder={String(detail.result.total_score)}
-                      className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
-                    />
-                  </div>
-                  <div className="flex-1">
-                    <label className="text-caption font-semibold text-text-secondary">
-                      Reason
-                    </label>
-                    <input
-                      type="text"
-                      value={scoreReason}
-                      onChange={(e) => setScoreReason(e.target.value)}
-                      placeholder="e.g. Question 12 mis-keyed — +5 awarded"
-                      className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
-                    />
-                  </div>
-                  <Button
-                    variant="secondary"
-                    className="w-full tablet:w-auto"
-                    loading={savingScore}
-                    onClick={() => void correctScore()}
-                  >
-                    Save corrected score
-                  </Button>
-                </div>
-              </div>
             )}
 
             {theoryQuestions.length === 0 ? (
               <p className="text-body text-text-secondary">
-                This paper has no written questions, so nothing here needs a person — the objective
-                answers were marked when it was submitted.
+                This paper has no written questions, so there is nothing to type here — the objective
+                answers were marked when it was submitted. Use{" "}
+                <span className="font-semibold text-text-primary">Actions</span> on the student&apos;s
+                row to correct the final score, make an attempt count, or publish.
               </p>
             ) : (
               <div className="space-y-4">
@@ -1014,6 +973,138 @@ export default function MarkingPage() {
         }}
         onCancel={() => setConfirmPublishStudent(null)}
       />
+
+      {/* One Actions menu per student — the phone-friendly way in. */}
+      <Modal
+        isOpen={actionsFor !== null}
+        onClose={() => setActionsFor(null)}
+        title={actionsFor ? actionsFor.name : "Actions"}
+        size="md"
+        footer={
+          <div className="flex justify-end">
+            <Button variant="ghost" onClick={() => setActionsFor(null)}>
+              Close
+            </Button>
+          </div>
+        }
+      >
+        {actionsFor &&
+          (() => {
+            const s = actionsFor;
+            const a = standingAttempt(s);
+            const marked = Boolean(a && a.status === "marked" && a.pending_theory === 0);
+            return (
+              <div className="space-y-2">
+                {a && (
+                  <Button
+                    variant="secondary"
+                    className="w-full min-h-[46px] justify-start"
+                    onClick={() => {
+                      setActionsFor(null);
+                      void openAttempt(s, a);
+                    }}
+                  >
+                    Open paper{marked ? "" : " and mark answers"}
+                  </Button>
+                )}
+
+                {marked && a && (
+                  <Button
+                    variant="secondary"
+                    className="w-full min-h-[46px] justify-start"
+                    onClick={() => openCorrection(s, a)}
+                  >
+                    Correct final score
+                  </Button>
+                )}
+
+                {marked && s.official_attempt_id && (
+                  <Button
+                    variant="primary"
+                    className="w-full min-h-[46px] justify-start"
+                    onClick={() => {
+                      setActionsFor(null);
+                      setConfirmPublishStudent(s);
+                    }}
+                  >
+                    {s.published ? "Republish result to Marks" : "Publish result to Marks"}
+                  </Button>
+                )}
+
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[46px] justify-start"
+                  onClick={() => {
+                    setActionsFor(null);
+                    setManageOpen(true);
+                  }}
+                >
+                  Manage attempts (give a retake)
+                </Button>
+              </div>
+            );
+          })()}
+      </Modal>
+
+      {/* Correcting the final total — its own small dialog. */}
+      <Modal
+        isOpen={correctTarget !== null}
+        onClose={() => {
+          if (!savingCorrect) setCorrectTarget(null);
+        }}
+        title={correctTarget ? `Correct final score — ${correctTarget.student.name}` : ""}
+        size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              disabled={savingCorrect}
+              onClick={() => setCorrectTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button variant="primary" loading={savingCorrect} onClick={() => void saveCorrection()}>
+              Save
+            </Button>
+          </div>
+        }
+      >
+        {correctTarget && (
+          <div className="space-y-4">
+            <p className="text-small text-text-secondary">
+              Current total:{" "}
+              <span className="font-mono text-text-primary">
+                {correctTarget.attempt.total_score}/{correctTarget.attempt.max_score}
+              </span>
+              . The answers stay as they are — only the total changes, and the reason is recorded.
+            </p>
+            <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
+              <div>
+                <label className="text-caption font-semibold text-text-secondary">New total</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={correctTarget.attempt.max_score ?? undefined}
+                  step={0.5}
+                  value={correctValue}
+                  onChange={(e) => setCorrectValue(e.target.value)}
+                  className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
+                />
+              </div>
+              <div>
+                <label className="text-caption font-semibold text-text-secondary">Reason</label>
+                <input
+                  type="text"
+                  value={correctReason}
+                  onChange={(e) => setCorrectReason(e.target.value)}
+                  placeholder="e.g. +5 moderation"
+                  className="w-full mt-1 px-3 py-2 border border-border rounded-lg text-body bg-surface focus:outline-none focus:border-primary transition-colors"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <ManageAttemptsModal
         assessmentId={assessmentId ?? ""}
