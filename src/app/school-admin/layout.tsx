@@ -33,6 +33,8 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
   // entry. The screens and their API enforce the flag themselves.
   const [websiteEnabled, setWebsiteEnabled] = useState(false);
   const [cbtEnabled, setCbtEnabled] = useState(false);
+  // Entitlements hide menu entries; the screens and APIs enforce the same flags.
+  const [financeEnabled, setFinanceEnabled] = useState(false);
   const [impersonated, setImpersonated] = useState(false);
   const [exiting, setExiting] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
@@ -78,6 +80,11 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
       .then(r => (r.ok ? r.json() : null))
       .then(d => setCbtEnabled(d?.enabled === true))
       .catch(() => {});
+
+    fetch("/api/school-admin/finance/status")
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => setFinanceEnabled(d?.enabled === true))
+      .catch(() => {});
   }, []);
 
   const handleSignOut = async () => {
@@ -98,6 +105,7 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
   const visibleSections = visibleNavSections(NAV_SECTIONS, {
     websiteEnabled,
     cbtEnabled,
+    financeEnabled,
     impersonated,
   });
   const activeSectionKey = sectionForPath(pathname);
@@ -112,7 +120,12 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
   );
   const tabs =
     activeSectionKey && activeSectionVisible
-      ? visibleSectionTabs(activeSectionKey, { websiteEnabled, cbtEnabled, impersonated })
+      ? visibleSectionTabs(activeSectionKey, {
+          websiteEnabled,
+          cbtEnabled,
+          financeEnabled,
+          impersonated,
+        })
       : [];
   const activeSectionLabel =
     NAV_SECTIONS.find((section) => section.key === activeSectionKey)?.label ?? "";
@@ -125,7 +138,7 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
    * different index and the whole school-admin area crashed. A lookup cannot be
    * broken by re-ordering.
    */
-  const bottomItems = bottomNavItems(NAV_SECTIONS);
+  const bottomItems = bottomNavItems(visibleSections);
 
   const sidebar = (
     <aside className={`bg-surface border-r border-border flex flex-col shrink-0 h-full transition-all duration-200 ${collapsed ? "w-16" : "w-64"}`}>
@@ -158,6 +171,7 @@ function SchoolAdminLayoutContent({ children }: { children: React.ReactNode }) {
           const subItems = visibleSectionTabs(section.key, {
             websiteEnabled,
             cbtEnabled,
+            financeEnabled,
             impersonated,
           });
           const hasSubItems = subItems.length > 0 && !collapsed;

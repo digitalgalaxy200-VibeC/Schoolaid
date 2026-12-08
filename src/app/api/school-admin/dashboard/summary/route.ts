@@ -10,6 +10,7 @@ import {
 } from "@/lib/school-admin/dashboard-summary";
 import { getTermProgress, schoolTodayISO } from "@/lib/school-admin/term";
 import { summarizeDaily, type AttendanceStatus } from "@/lib/attendance/daily";
+import { readFinanceEntitlement } from "@/lib/finance/entitlement";
 
 /**
  * GET /api/school-admin/dashboard/summary
@@ -290,6 +291,8 @@ export async function GET() {
       }
     : null;
 
+  const financeEntitlement = await readFinanceEntitlement(supabase, school_id);
+
   const setup: DashboardSummary["setup"] = setupReport
     ? {
         percent: setupReport.counts.percent,
@@ -349,6 +352,9 @@ export async function GET() {
       unmarkedClasses,
     },
     setup,
+    // Home renders a module only when the school has been given it. Fees in
+    // particular are hidden from a school without the finance entitlement.
+    features: { finance: financeEntitlement.enabled },
     generatedAt: new Date().toISOString(),
   };
 

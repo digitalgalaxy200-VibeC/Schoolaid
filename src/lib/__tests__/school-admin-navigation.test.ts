@@ -85,6 +85,32 @@ describe("school-admin navigation", () => {
     expect(shown).toContain("Website");
   });
 
+  it("hides Finance until the school has the finance entitlement", () => {
+    const off = visibleNavSections(NAV_SECTIONS, {
+      websiteEnabled: true,
+      cbtEnabled: true,
+      financeEnabled: false,
+      impersonated: false,
+    }).map((section) => section.label);
+    expect(off).not.toContain("Finance");
+
+    // Absent is OFF: an older caller that does not pass the flag gets no Finance.
+    const absent = visibleNavSections(NAV_SECTIONS, {
+      websiteEnabled: true,
+      cbtEnabled: true,
+      impersonated: false,
+    }).map((section) => section.label);
+    expect(absent).not.toContain("Finance");
+
+    const on = visibleNavSections(NAV_SECTIONS, {
+      websiteEnabled: true,
+      cbtEnabled: true,
+      financeEnabled: true,
+      impersonated: false,
+    }).map((section) => section.label);
+    expect(on).toContain("Finance");
+  });
+
   it("hides School Setup from the school's own admin", () => {
     const ownAdmin = visibleSectionTabs("settings", {
       websiteEnabled: true,

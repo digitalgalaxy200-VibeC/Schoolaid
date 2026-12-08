@@ -22,6 +22,8 @@ export type NavTab = {
   requiresWebsite?: boolean;
   /** Shown only when the school has the CBT entitlement. */
   requiresCbt?: boolean;
+  /** Shown only when the school has the finance entitlement. */
+  requiresFinance?: boolean;
   /** Shown only while a platform administrator is impersonating this school. */
   requiresImpersonation?: boolean;
 };
@@ -32,6 +34,8 @@ export type NavSection = {
   href: string;
   icon: string;
   requiresWebsite?: boolean;
+  /** Shown only when the school has the finance entitlement. */
+  requiresFinance?: boolean;
 };
 
 export type SectionKey =
@@ -46,6 +50,8 @@ export type SectionKey =
 export type NavVisibility = {
   websiteEnabled: boolean;
   cbtEnabled: boolean;
+  /** Undefined is treated as OFF: a feature is shown only when it is on. */
+  financeEnabled?: boolean;
   impersonated: boolean;
 };
 
@@ -63,7 +69,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: "home", label: "Home", href: "/school-admin/dashboard", icon: ICONS.home },
   { key: "people", label: "People", href: "/school-admin/students", icon: ICONS.people },
   { key: "academics", label: "Academics", href: "/school-admin/report-cards", icon: ICONS.academics },
-  { key: "finance", label: "Finance", href: "/school-admin/finance", icon: ICONS.finance },
+  { key: "finance", label: "Finance", href: "/school-admin/finance", icon: ICONS.finance, requiresFinance: true },
   { key: "year-end", label: "Term", href: "/school-admin/year-end", icon: ICONS["year-end"] },
   { key: "website", label: "Website", href: "/school-admin/website", icon: ICONS.website, requiresWebsite: true },
   { key: "settings", label: "Settings", href: "/school-admin/profile", icon: ICONS.settings },
@@ -169,7 +175,11 @@ export function visibleNavSections(
   sections: NavSection[],
   options: NavVisibility,
 ): NavSection[] {
-  return sections.filter((section) => !section.requiresWebsite || options.websiteEnabled);
+  return sections.filter(
+    (section) =>
+      (!section.requiresWebsite || options.websiteEnabled) &&
+      (!section.requiresFinance || options.financeEnabled === true),
+  );
 }
 
 export function visibleSectionTabs(
@@ -180,6 +190,7 @@ export function visibleSectionTabs(
     (tab) =>
       (!tab.requiresWebsite || options.websiteEnabled) &&
       (!tab.requiresCbt || options.cbtEnabled) &&
+      (!tab.requiresFinance || options.financeEnabled === true) &&
       (!tab.requiresImpersonation || options.impersonated),
   );
 }
