@@ -326,10 +326,10 @@ export default function MarkingPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(body.error || "Could not publish the results");
+        toast.error(body.error || "Could not send the scores to Marks");
         return;
       }
-      toast.success(`${body.written} result(s) published to Marks`);
+      toast.success(`${body.written} score(s) sent to Marks`);
       setPreview(null);
       await load();
     } catch {
@@ -356,7 +356,7 @@ export default function MarkingPage() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast.error(body.error || "Could not publish this result");
+        toast.error(body.error || "Could not send this score to Marks");
         return;
       }
       toast.success(`${student.name}'s result is now in Marks`);
@@ -423,7 +423,7 @@ export default function MarkingPage() {
       toast.success(
         "Score corrected",
         body.pushed_to_report_card
-          ? `${body.total_score}/${body.max_score} recorded. Publish this result again to update the report card.`
+          ? `${body.total_score}/${body.max_score} recorded. Send it to Marks again to update the report card.`
           : `${body.total_score}/${body.max_score} recorded.`,
       );
       setCorrectTarget(null);
@@ -548,7 +548,7 @@ export default function MarkingPage() {
         if (s.published) {
           return (
             <span className="inline-flex items-center gap-2">
-              <Badge variant="success">Published</Badge>
+              <Badge variant="success">In Marks</Badge>
               <span className="text-caption font-mono text-text-secondary">
                 {s.published.score}
               </span>
@@ -663,7 +663,7 @@ export default function MarkingPage() {
                   ) : a.status === "marked" ? (
                     s.published ? (
                       <span className="inline-flex items-center gap-2">
-                        <Badge variant="success">Published</Badge>
+                        <Badge variant="success">In Marks</Badge>
                         <span className="text-caption font-mono text-text-secondary">
                           {s.published.score}
                         </span>
@@ -755,11 +755,12 @@ export default function MarkingPage() {
       <Card variant="default" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-h2 font-semibold text-text-primary">Marks</h2>
+            <h2 className="text-h2 font-semibold text-text-primary">Send scores to Marks</h2>
             <p className="text-caption text-text-secondary mt-1">
-              Publishes each ready result into this assessment&apos;s component (Marks). A reviewed
-              result can also be published on its own row above. Preview first — nothing is written
-              until you publish.
+              Writes each finished score into this paper&apos;s column in Marks, where it appears on
+              the report card. This is separate from <strong>publishing the paper</strong>, which
+              only releases the questions to students. Preview first — nothing is written until you
+              send.
             </p>
           </div>
           <div className="flex flex-col gap-2 tablet:flex-row">
@@ -777,7 +778,9 @@ export default function MarkingPage() {
               onClick={() => void push()}
               disabled={!preview || preview.would_write === 0}
             >
-              Publish all ready
+              {preview && preview.would_write > 0
+                ? `Send ${preview.would_write} to Marks`
+                : "Send all to Marks"}
             </Button>
           </div>
         </div>
@@ -791,8 +794,8 @@ export default function MarkingPage() {
                 : ""}
               .{" "}
               {preview.would_write === 0
-                ? "Nothing would be written."
-                : `${preview.would_write} score(s) would be written.`}
+                ? "Nothing would be sent."
+                : `${preview.would_write} score(s) would be sent to Marks.`}
             </p>
             {preview.conflicts.length > 0 && (
               <ul className="list-disc pl-5 text-caption text-error">
@@ -946,7 +949,7 @@ export default function MarkingPage() {
       <ConfirmDialog
         open={confirmPublishStudent !== null}
         title={
-          confirmPublishStudent?.published ? "Republish this result?" : "Publish this result?"
+          confirmPublishStudent?.published ? "Resend this score to Marks?" : "Send this score to Marks?"
         }
         message={
           confirmPublishStudent
@@ -955,16 +958,16 @@ export default function MarkingPage() {
                 const score =
                   a && a.total_score !== null ? `${a.total_score}/${a.max_score}` : "the reviewed result";
                 return (
-                  `${confirmPublishStudent.name}: ${score} will become the official mark for this ` +
-                  "subject's component, and will appear in Marks. " +
+                  `${confirmPublishStudent.name}: ${score} will be sent to this subject's column in ` +
+                  "Marks and appear on the report card. " +
                   (confirmPublishStudent.published
-                    ? `This replaces the published score of ${confirmPublishStudent.published.score}, and the change is logged.`
+                    ? `This replaces the score of ${confirmPublishStudent.published.score} already in Marks, and the change is logged.`
                     : "Nothing is written until you confirm.")
                 );
               })()
             : ""
         }
-        confirmLabel={confirmPublishStudent?.published ? "Republish" : "Publish"}
+        confirmLabel={confirmPublishStudent?.published ? "Resend" : "Send"}
         cancelLabel="Cancel"
         variant="warning"
         loading={publishingId !== null}
@@ -1027,7 +1030,7 @@ export default function MarkingPage() {
                       setConfirmPublishStudent(s);
                     }}
                   >
-                    {s.published ? "Republish result to Marks" : "Publish result to Marks"}
+                    {s.published ? "Resend to Marks" : "Send to Marks"}
                   </Button>
                 )}
 

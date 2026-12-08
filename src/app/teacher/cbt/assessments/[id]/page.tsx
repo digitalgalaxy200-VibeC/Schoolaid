@@ -535,8 +535,8 @@ export default function AssessmentBuilderPage() {
       }
       toast.success(
         typeof body.in_progress_updated === "number" && body.in_progress_updated > 0
-          ? `Assessment published — ${body.in_progress_updated} attempt(s) still in progress were updated and asked to review their answers`
-          : "Assessment published",
+          ? `Published to students — ${body.in_progress_updated} attempt(s) still in progress were updated and asked to review their answers`
+          : "Published to students",
       );
       await load();
     } catch {
@@ -789,7 +789,8 @@ export default function AssessmentBuilderPage() {
       {published && (
         <div className="rounded-lg border border-success bg-success-bg px-4 py-3 text-body text-success tablet:col-span-2">
           This assessment is published. Students in the class can attempt it while it stays
-          published.
+          published. Its scores are not in Marks yet — a teacher sends them from the Marking
+          screen once the papers are marked.
         </div>
       )}
 
@@ -1152,7 +1153,7 @@ export default function AssessmentBuilderPage() {
                 }
                 onClick={() => (inProgress > 0 ? setConfirmPublish(true) : void publish())}
               >
-                Publish
+                Publish to students
               </Button>
             </>
           )}
@@ -1223,10 +1224,10 @@ export default function AssessmentBuilderPage() {
 
       <ConfirmDialog
         open={confirmPublish}
-        title="Publish the updated paper?"
+        title="Publish the updated paper to students?"
         message={`${inProgress} attempt(s) are still being taken. Publishing now replaces their questions with the updated paper and asks those students to go through their answers again. ` +
           (satPapers > 0 ? `${satPapers} submitted paper(s) are unchanged.` : "No paper has been submitted yet.")}
-        confirmLabel="Publish"
+        confirmLabel="Publish to students"
         cancelLabel="Not yet"
         variant="warning"
         loading={publishing}
