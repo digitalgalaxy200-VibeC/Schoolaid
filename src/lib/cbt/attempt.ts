@@ -287,8 +287,11 @@ export function totalAttempt(rows: {
 /**
  * PD-4: which attempt becomes the official one.
  *
- * Default behaviour is `latest`. `manual` returns null, meaning an authorised
- * user must choose explicitly (and that choice is audited).
+ * Default behaviour is `best` (the highest score; ties go to the later attempt),
+ * so a child who retakes a paper can never end up worse off than before.
+ * `latest` remains available for papers where a retake is compulsory, `first` for
+ * one-shot papers, and `manual` returns null so an authorised user must choose
+ * explicitly (and that choice is audited).
  */
 export function selectOfficialAttempt<T extends { attempt_number: number; total_score: number }>(
   attempts: T[],

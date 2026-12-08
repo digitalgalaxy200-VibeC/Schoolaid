@@ -393,7 +393,7 @@ describe("resolveOfficialAttempt", () => {
     { id: "a3", attempt_number: 3, total_score: 20, status: "marked" },
   ];
 
-  it("picks the latest attempt by default (PD-4)", () => {
+  it("picks the latest attempt when the rule is latest", () => {
     expect(resolveOfficialAttempt({ candidates, rule: "latest" })).toBe("a3");
   });
 

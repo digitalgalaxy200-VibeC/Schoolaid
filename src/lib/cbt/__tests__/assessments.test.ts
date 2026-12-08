@@ -72,7 +72,7 @@ describe("parseAssessmentInput", () => {
     expect(errors.ok).toBe(true);
     expect(input?.class_id).toBe(minimal.class_id);
     expect(input?.max_attempts).toBe(1);
-    expect(input?.official_attempt_rule).toBe("latest");
+    expect(input?.official_attempt_rule).toBe("best");
     expect(input?.time_limit_minutes).toBeNull();
   });
 

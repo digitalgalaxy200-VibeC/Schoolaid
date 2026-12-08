@@ -252,3 +252,20 @@ and would drift. Additive and idempotent (`ADD COLUMN IF NOT EXISTS`), so the
 code that reads it can be deployed independently of the write.
 
 `076` (`copilot_read_snapshots`) is applied and unlisted, like `071`–`073`.
+
+---
+
+## `086` — the official CBT attempt defaults to `best` (2026-12-08)
+
+| `#` | What it does | State |
+| --- | --- | --- |
+| `086` | Changes the **default** of `cbt_assessments.official_attempt_rule` from `latest` to `best`. No row is read or rewritten: every existing paper keeps the rule it was created with | ✅ staging · ✅ production |
+
+A paper that allows more than one attempt decides which sit counts by that rule.
+Under `latest`, a second sit replaced the first whatever it scored — a child who
+scored 48 and then sat again thirteen minutes later by accident was published as 9.
+Under `best`, the highest score wins and a retake cannot lower a mark.
+
+`SET DEFAULT` only, so it is idempotent and safe to apply before or after the code.
+Moving papers that already exist is a per-school decision: the SQL is written out
+at the end of the file, commented, rather than applied here.

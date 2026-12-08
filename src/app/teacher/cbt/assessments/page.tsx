@@ -84,7 +84,7 @@ export default function AssessmentsPage() {
     component_id: "",
     max_attempts: "1",
     time_limit_minutes: "",
-    official_attempt_rule: "latest",
+    official_attempt_rule: "best",
     instructions: "",
   });
 
@@ -242,7 +242,7 @@ export default function AssessmentsPage() {
       component_id: "",
       max_attempts: "1",
       time_limit_minutes: "",
-      official_attempt_rule: "latest",
+      official_attempt_rule: "best",
       instructions: "",
     });
     setFormError(null);

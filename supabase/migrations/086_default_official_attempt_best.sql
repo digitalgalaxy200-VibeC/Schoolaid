@@ -1,0 +1,53 @@
+-- ============================================================================
+-- 086 — The official CBT attempt now defaults to `best`, not `latest`
+-- ============================================================================
+-- Forward-only and additive. See supabase/migrations/README.md.
+--
+-- WHY
+--   A paper that allows more than one attempt promotes the official result by
+--   `official_attempt_rule`. Its default was `latest`, so a second sit replaced
+--   the first whatever it scored. A child who scored 48 on 1 December and 9 on an
+--   accidental re-sit thirteen minutes later was published as 9, and the mark was
+--   pushed into the report card. The school's own record said 48.
+--
+--   `best` makes a retake unable to lower a child's mark: the highest score wins,
+--   and ties go to the later attempt. `latest` remains available for papers where
+--   a retake is compulsory, `first` for one-shot papers, `manual` for schools that
+--   decide case by case.
+--
+-- WHAT IT CHANGES
+--   The column DEFAULT only. No row is read or rewritten and no row is scored:
+--   every existing paper keeps the rule it was created with, including the ones
+--   already set to `latest`. Changing those is a school decision, not a
+--   migration — see the note at the end of this file.
+--
+-- ROLLOUT SAFETY
+--   `SET DEFAULT` is idempotent and touches no data, so the code may ship before
+--   or after this runs. Nothing reads the default at runtime; it applies only when
+--   an insert omits the column.
+-- ============================================================================
+
+ALTER TABLE public.cbt_assessments
+  ALTER COLUMN official_attempt_rule SET DEFAULT 'best';
+
+-- ----------------------------------------------------------------------------
+-- To move papers that already exist, name the school and review the list first.
+-- This is deliberately NOT part of the migration: it rewrites how results are
+-- decided for papers that have already been sat, and that is a decision for the
+-- school, not a side effect of a deploy.
+--
+--   SELECT id, title, official_attempt_rule, max_attempts
+--     FROM public.cbt_assessments
+--    WHERE school_id = '<school id>'
+--      AND max_attempts > 1
+--      AND official_attempt_rule = 'latest';
+--
+--   UPDATE public.cbt_assessments
+--      SET official_attempt_rule = 'best'
+--    WHERE school_id = '<school id>'
+--      AND max_attempts > 1
+--      AND official_attempt_rule = 'latest';
+--
+-- Re-publishing each affected paper afterwards re-decides its official attempt,
+-- and is what moves the corrected total into the mark sheet.
+-- ----------------------------------------------------------------------------
