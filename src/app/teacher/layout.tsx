@@ -173,7 +173,11 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
   const bottomNavItems = [
     "/teacher/dashboard",
     "/teacher/students",
-    "/teacher/cbt/assessments",
+    // The third slot is the one that changes hands. A school with CBT gets the
+    // CBT entry; a school without it gets Report Card there instead, so the
+    // bottom bar keeps four destinations rather than three plus a gap. Report
+    // Card is still class-teacher-only, exactly as it is in the sidebar.
+    cbtEnabled ? "/teacher/cbt/assessments" : "/teacher/report-card",
     "/teacher/scores",
   ]
     .map((href) => ALL_NAV.find((item) => item.href === href))
