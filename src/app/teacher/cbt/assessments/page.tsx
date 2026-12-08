@@ -324,6 +324,8 @@ export default function AssessmentsPage() {
   ).length;
   const published = classAssessments.filter((a) => a.status === "published").length;
 
+  const [actionsFor, setActionsFor] = useState<Assessment | null>(null);
+
   const columns = [
     {
       key: "title",
@@ -361,12 +363,8 @@ export default function AssessmentsPage() {
       className: "w-28",
       render: (a: Assessment) => (
         <div className="flex justify-end">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => router.push(`/teacher/cbt/assessments/${a.id}`)}
-          >
-            Open
+          <Button size="sm" variant="secondary" onClick={() => setActionsFor(a)}>
+            Actions
           </Button>
         </div>
       ),
@@ -492,9 +490,9 @@ export default function AssessmentsPage() {
                     variant="secondary"
                     size="lg"
                     className="w-full"
-                    onClick={() => router.push(`/teacher/cbt/assessments/${a.id}`)}
+                    onClick={() => setActionsFor(a)}
                   >
-                    Open
+                    Actions
                   </Button>
                 </div>
               )}
@@ -502,6 +500,56 @@ export default function AssessmentsPage() {
           </Card>
         </>
       )}
+
+      {/* One Actions menu per paper: open it, review it, or send its scores to
+          Marks. On a phone the menu is a bottom sheet instead of a row of buttons. */}
+      <Modal
+        isOpen={actionsFor !== null}
+        onClose={() => setActionsFor(null)}
+        title={actionsFor ? actionsFor.title : "Actions"}
+        size="md"
+        footer={
+          <div className="flex justify-end">
+            <Button variant="ghost" onClick={() => setActionsFor(null)}>
+              Close
+            </Button>
+          </div>
+        }
+      >
+        {actionsFor &&
+          (() => {
+            const id = actionsFor.id;
+            const go = (path: string) => {
+              setActionsFor(null);
+              router.push(path);
+            };
+            return (
+              <div className="space-y-2">
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[46px] justify-start"
+                  onClick={() => go(`/teacher/cbt/assessments/${id}`)}
+                >
+                  Open paper (questions &amp; settings)
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="w-full min-h-[46px] justify-start"
+                  onClick={() => go(`/teacher/cbt/assessments/${id}/marking`)}
+                >
+                  Review &amp; mark answers
+                </Button>
+                <Button
+                  variant="primary"
+                  className="w-full min-h-[46px] justify-start"
+                  onClick={() => go(`/teacher/cbt/assessments/${id}/marking#send-to-marks`)}
+                >
+                  Send scores to Marks
+                </Button>
+              </div>
+            );
+          })()}
+      </Modal>
 
       <Modal
         isOpen={isFormOpen}

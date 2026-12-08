@@ -184,6 +184,16 @@ export default function MarkingPage() {
     void Promise.resolve().then(load);
   }, [load]);
 
+  // Arriving from the assessments list's "Send scores to Marks" action should
+  // land on the send card, not at the top of the page.
+  useEffect(() => {
+    if (!worklist || typeof window === "undefined") return;
+    if (window.location.hash !== "#send-to-marks") return;
+    document
+      .getElementById("send-to-marks")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [worklist]);
+
   const openAttempt = async (student: WorklistStudent, attempt: WorklistAttempt) => {
     setOpenStudent(student);
     setAttemptId(attempt.id);
@@ -752,6 +762,7 @@ export default function MarkingPage() {
         />
       </Card>
 
+      <div id="send-to-marks" className="scroll-mt-24">
       <Card variant="default" className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -810,6 +821,7 @@ export default function MarkingPage() {
           </div>
         )}
       </Card>
+      </div>
 
       <Modal
         isOpen={openStudent !== null}
