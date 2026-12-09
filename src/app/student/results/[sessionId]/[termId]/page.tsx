@@ -4,6 +4,10 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card, Badge, Button } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
+import {
+  DevelopmentalCard,
+  type DevelopmentalCardData,
+} from "@/components/developmental/DevelopmentalCard";
 import { ReportCardData } from "@/lib/types/report-card";
 import { useRef } from "react";
 
@@ -61,34 +65,83 @@ interface ReportData {
   retraction_reason?: string | null;
 }
 
+interface DevReport {
+  has_card: true;
+  school: {
+    name?: string;
+    logo_url?: string | null;
+    motto?: string | null;
+    address?: string | null;
+    phone?: string | null;
+  };
+  student: {
+    name: string;
+    admission_number?: string;
+    photo_url?: string | null;
+    class_name?: string;
+  };
+  session: string;
+  term: string;
+  template_name: string;
+  ratings: string[];
+  rows: DevelopmentalCardData["rows"];
+  attendance: {
+    daysOpened: number | null;
+    daysPresent: number | null;
+    daysAbsent: number | null;
+  } | null;
+  teacher_remark: string | null;
+  principal_remark: string | null;
+  vacation: string | null;
+  resumption: string | null;
+}
+
 export default function ReportCardPage() {
   const params = useParams();
   const router = useRouter();
   const termId = params.termId as string;
 
   const [data, setData] = useState<ReportData | null>(null);
+  const [dev, setDev] = useState<DevReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState(false);
   const [user, setUser] = useState<{ full_name?: string }>({});
 
   useEffect(() => {
-    Promise.all([
-      fetch("/api/auth/me").then((r) => r.json()),
-      fetch(`/api/student/report-card/${termId}`).then((r) => {
-        if (!r.ok) throw new Error("Failed to load report");
-        return r.json();
-      }),
-    ])
-      .then(([userData, reportData]) => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [userData, reportData] = await Promise.all([
+          fetch("/api/auth/me").then((r) => r.json()),
+          fetch(`/api/student/report-card/${termId}`).then((r) => {
+            if (!r.ok) throw new Error("Failed to load report");
+            return r.json() as Promise<ReportData>;
+          }),
+        ]);
+        if (cancelled) return;
         setUser(userData);
         setData(reportData);
+
+        // A developmental class has no subject results, so the academic card is
+        // empty. Ask for the published developmental card before giving up.
+        if (!reportData.has_results) {
+          const res = await fetch(`/api/student/developmental/${termId}`);
+          if (res.ok) {
+            const body = (await res.json()) as DevReport | { has_card: false };
+            if (!cancelled && "has_card" in body && body.has_card) setDev(body);
+          }
+        }
+        if (!cancelled) setLoading(false);
+      } catch (err) {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : "Failed to load report");
         setLoading(false);
-      })
-      .catch((err) => {
-        setError(err.message);
-        setLoading(false);
-      });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [termId]);
 
   const containerRef = useRef<HTMLDivElement>(null);
@@ -100,11 +153,19 @@ export default function ReportCardPage() {
     try {
       const html2pdfModule = await import("html2pdf.js");
       const html2pdf = html2pdfModule.default || html2pdfModule;
-      const element = containerRef.current.querySelector("#report-card-ui") as HTMLElement;
+      const element = (
+        dev
+          ? containerRef.current.querySelector(".dev-card")
+          : containerRef.current.querySelector("#report-card-ui")
+      ) as HTMLElement | null;
       if (!element) { clearTimeout(safety); setDownloading(false); return; }
+      const name = dev?.student.name || user.full_name || "Student";
+      const className = dev?.student.class_name || data?.student?.class_name || "Class";
+      const termName = dev?.term || data?.term || "Term";
+      const suffix = dev ? "DevelopmentalReport" : "ReportCard";
       const opt = {
         margin: 0,
-        filename: `${user.full_name?.replace(/\s+/g, "_") || "Student"}_${(data?.student?.class_name || "Class").replace(/\s+/g, "")}_${(data?.term || "Term").replace(/\s+/g, "_")}_ReportCard.pdf`,
+        filename: `${name.replace(/\s+/g, "_")}_${className.replace(/\s+/g, "")}_${termName.replace(/\s+/g, "_")}_${suffix}.pdf`,
         image: { type: 'jpeg' as const, quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' as const }
@@ -137,7 +198,7 @@ export default function ReportCardPage() {
     );
   }
 
-  if (!data || !data.has_results) {
+  if (!dev && (!data || !data.has_results)) {
     return (
       <div className="text-center py-12 animate-fade-in">
         <div className="text-display mb-3 opacity-30">&#128218;</div>
@@ -159,6 +220,63 @@ export default function ReportCardPage() {
       </div>
     );
   }
+
+  if (dev) {
+    const devData: DevelopmentalCardData = {
+      school: {
+        name: dev.school.name || "School",
+        logo_url: dev.school.logo_url ?? null,
+        motto: dev.school.motto ?? null,
+        address: dev.school.address ?? null,
+        phone: dev.school.phone ?? null,
+      },
+      student: {
+        name: dev.student.name || user.full_name || "Student",
+        class_name: dev.student.class_name || "—",
+        term: dev.term || "Term",
+        session: dev.session || "Session",
+        photo_url: dev.student.photo_url ?? null,
+      },
+      attendance: dev.attendance ?? { daysOpened: null, daysPresent: null, daysAbsent: null },
+      vacation: dev.vacation,
+      resumption: dev.resumption,
+      teacherRemark: dev.teacher_remark,
+      principalRemark: dev.principal_remark,
+      templateName: dev.template_name,
+      ratings: dev.ratings,
+      rows: dev.rows,
+    };
+
+    return (
+      <div className="space-y-6 animate-fade-in pb-10">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <button
+              onClick={() => router.push("/student/results")}
+              className="text-small text-primary hover:underline mb-1 inline-block"
+            >
+              &larr; Back to Results
+            </button>
+            <h1 className="text-h1 font-bold">Developmental Report</h1>
+            <p className="text-small text-text-muted">
+              {dev.session} · {dev.term}
+            </p>
+          </div>
+          <Button onClick={handleDownload} loading={downloading}>
+            {downloading ? "Generating PDF..." : "Download PDF"}
+          </Button>
+        </div>
+
+        <div ref={containerRef} className="bg-gray-100 overflow-x-auto py-8 flex justify-center border border-border rounded-sm shadow-inner">
+          <DevelopmentalCard data={devData} />
+        </div>
+      </div>
+    );
+  }
+  // Reached only for an academic card: the two guards above returned for a
+  // published developmental card and for "nothing available".
+  if (!data) return null;
+
   const grandTotal = data.results.reduce((sum, r) => sum + (Number(r.total_score) || 0), 0);
   const maxPossibleTotal = data.results.length > 0 ? (data.grading_scales[0]?.maximum_score || 100) * data.results.length : 0;
   const average = data.results.length > 0 && maxPossibleTotal > 0 ? (grandTotal / maxPossibleTotal) * 100 : 0;
