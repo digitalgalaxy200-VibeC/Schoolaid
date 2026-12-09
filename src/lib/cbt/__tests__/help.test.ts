@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CBT_HELP, searchCbtHelp } from "../help";
+import { CBT_HELP, CBT_HELP_CATEGORIES, groupCbtHelp, searchCbtHelp } from "../help";
 
 /**
  * The instructions panel is the only in-product explanation of CBT scoring, and
@@ -66,5 +66,29 @@ describe("CBT_HELP", () => {
       const text = [entry.title, ...entry.body].join(" ").toLowerCase();
       expect(text, entry.id).not.toContain("paper");
     }
+  });
+
+  it("files every entry under one of the Help Centre categories", () => {
+    for (const entry of CBT_HELP) {
+      expect(CBT_HELP_CATEGORIES, entry.id).toContain(entry.category);
+    }
+  });
+});
+
+describe("groupCbtHelp", () => {
+  it("uses the fixed category order and drops empty headings", () => {
+    const groups = groupCbtHelp(CBT_HELP);
+    expect(groups.map((g) => g.category)).toEqual([...CBT_HELP_CATEGORIES]);
+    expect(groups.every((g) => g.entries.length > 0)).toBe(true);
+  });
+
+  it("places every entry in exactly one group", () => {
+    const grouped = groupCbtHelp(CBT_HELP).flatMap((g) => g.entries.map((e) => e.id));
+    expect(grouped.sort()).toEqual(CBT_HELP.map((e) => e.id).sort());
+  });
+
+  it("drops categories with no matches", () => {
+    const onlyPublishing = groupCbtHelp(searchCbtHelp("publish"));
+    expect(onlyPublishing.every((g) => g.entries.length > 0)).toBe(true);
   });
 });

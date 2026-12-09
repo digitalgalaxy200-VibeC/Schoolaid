@@ -8,7 +8,7 @@ import { QuestionFormModal } from "../../questions/QuestionFormModal";
 import { AddQuestionsModal } from "./AddQuestionsModal";
 import { AddFromBankModal } from "./AddFromBankModal";
 import { AssessmentPreviewModal } from "./AssessmentPreviewModal";
-import { CbtInstructions } from "@/components/cbt/CbtInstructions";
+import { CbtHelpCentre } from "@/components/cbt/CbtHelpCentre";
 
 /**
  * CBT assessment builder (Phase 17 UI) — the questions, and publishing them.
@@ -1110,7 +1110,7 @@ export default function AssessmentBuilderPage() {
           >
             Marking &amp; results
           </Button>
-          <CbtInstructions className="w-full tablet:w-auto" />
+          <CbtHelpCentre className="w-full tablet:w-auto" />
           {/* The undo for Publish. A teacher who spots a bad question after publishing
               should not have to archive the assessment (or ask anyone) to fix it. */}
           {published && (

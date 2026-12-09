@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card, Button, Badge, ConfirmDialog, Table, Modal, toast } from "@/components/ui";
 import { ManageAttemptsModal } from "./ManageAttemptsModal";
-import { CbtInstructions } from "@/components/cbt/CbtInstructions";
+import { CbtHelpCentre } from "@/components/cbt/CbtHelpCentre";
 
 /**
  * CBT marking and results (Phase 20 UI).
@@ -630,7 +630,7 @@ export default function MarkingPage() {
           </h1>
         </div>
         <div className="flex w-full flex-col gap-2 tablet:w-auto tablet:flex-row tablet:items-center">
-          <CbtInstructions className="w-full tablet:w-auto" />
+          <CbtHelpCentre className="w-full tablet:w-auto" />
           <Button
             variant="secondary"
             onClick={() => setManageOpen(true)}

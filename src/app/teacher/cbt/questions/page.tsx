@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, Modal, Table, toast } from "@/components/ui";
 import { AiQuestionImportModal } from "./AiQuestionImportModal";
 import { QuestionFormModal } from "./QuestionFormModal";
-import { CbtInstructions } from "@/components/cbt/CbtInstructions";
+import { CbtHelpCentre } from "@/components/cbt/CbtHelpCentre";
 
 /**
  * Question bank (teacher-facing) — a repository of saved questions, viewed one
@@ -329,7 +329,7 @@ export default function QuestionBankPage() {
             CBT assessment for that class and subject.
           </p>
         </div>
-        <CbtInstructions className="w-full tablet:w-auto" />
+        <CbtHelpCentre className="w-full tablet:w-auto" />
       </div>
 
       {classesError && (

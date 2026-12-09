@@ -15,8 +15,19 @@
  *     not the words the screen uses ("push", "fix", "grey", "who changed it").
  */
 
+export const CBT_HELP_CATEGORIES = [
+  "Understanding CBT",
+  "Managing Assessments",
+  "Marking & Results",
+  "Troubleshooting",
+] as const;
+
+export type HelpCategory = (typeof CBT_HELP_CATEGORIES)[number];
+
 export type HelpEntry = {
   id: string;
+  /** Which part of the Help Centre this entry belongs to. */
+  category: HelpCategory;
   title: string;
   body: string[];
   keywords: string[];
@@ -25,6 +36,7 @@ export type HelpEntry = {
 export const CBT_HELP: HelpEntry[] = [
   {
     id: "which-assessment",
+    category: "Understanding CBT",
     title: "Which assessment am I on?",
     body: [
       "CBT assessments → pick the class → open the assessment.",
@@ -34,6 +46,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "which-attempt-counts",
+    category: "Understanding CBT",
     title: "A student sat twice — which score counts?",
     body: [
       "Set by Official attempt on the assessment: best (highest score wins — the default), latest (most recent wins), first (the first sit), manual (a teacher decides).",
@@ -43,6 +56,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "publish-vs-send",
+    category: "Managing Assessments",
     title: "Publish is not the same as Send to Marks",
     body: [
       "Publish releases the questions to students. Nothing goes to Marks.",
@@ -52,6 +66,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "send-one",
+    category: "Marking & Results",
     title: "Send one student's score to Marks",
     body: [
       "Marking → the student's ⋮ Actions → Send to Marks, or Resend to Marks if it was sent before.",
@@ -61,6 +76,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "send-class",
+    category: "Marking & Results",
     title: "Send the whole class at once",
     body: [
       "Marking → Preview. It shows how many results would be written and any clash with a score already in Marks.",
@@ -70,6 +86,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "correct-score",
+    category: "Marking & Results",
     title: "The score is wrong — how do I change it?",
     body: [
       "Marking → ⋮ Actions → Correct final score.",
@@ -80,6 +97,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "locked-column",
+    category: "Troubleshooting",
     title: "Why can't I type the exam mark in Marks?",
     body: [
       "Once the assessment is published, that column belongs to CBT and Marks refuses it.",
@@ -89,6 +107,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "extra-attempt",
+    category: "Managing Assessments",
     title: "One student needs another attempt",
     body: [
       "Marking → Manage attempts → grant that student extra attempts. The class limit is untouched.",
@@ -98,6 +117,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "history",
+    category: "Understanding CBT",
     title: "Who changed what, and when?",
     body: [
       "Every attempt is kept forever, with the questions the student actually saw.",
@@ -107,6 +127,7 @@ export const CBT_HELP: HelpEntry[] = [
   },
   {
     id: "watch-out",
+    category: "Troubleshooting",
     title: "Things that catch people out",
     body: [
       "The correction box arrives pre-filled — replace the number, do not type only a reason.",
@@ -127,4 +148,18 @@ export function searchCbtHelp(query: string): HelpEntry[] {
     const haystack = [entry.title, ...entry.body, ...entry.keywords].join(" ").toLowerCase();
     return haystack.includes(q);
   });
+}
+
+export type HelpGroup = { category: HelpCategory; entries: HelpEntry[] };
+
+/**
+ * Groups search results under the four Help Centre headings, in a fixed order.
+ * Empty categories are dropped, so a search for "wrong" does not leave three
+ * headings with nothing under them.
+ */
+export function groupCbtHelp(entries: HelpEntry[]): HelpGroup[] {
+  return CBT_HELP_CATEGORIES.map((category) => ({
+    category,
+    entries: entries.filter((entry) => entry.category === category),
+  })).filter((group) => group.entries.length > 0);
 }
