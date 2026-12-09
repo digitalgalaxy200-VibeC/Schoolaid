@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { listTemplates, saveTemplate } from "@/lib/developmental/service";
+import { listTemplates, saveTemplate, adoptPlatformTemplate } from "@/lib/developmental/service";
 import { parseTemplateInput } from "@/lib/developmental/validate";
 
 /**
@@ -29,6 +29,24 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
+
+  // "Add the Early Years design": copy the platform starter into this school, so
+  // the school owns and edits it while the shelf it came from stays untouched.
+  const fromPlatform =
+    body && typeof (body as { from_platform_id?: unknown }).from_platform_id === "string"
+      ? ((body as { from_platform_id: string }).from_platform_id)
+      : null;
+  if (fromPlatform) {
+    const adopted = await adoptPlatformTemplate(
+      getServiceClient(),
+      school_id,
+      userId ?? null,
+      fromPlatform,
+    );
+    if (!adopted.ok) return NextResponse.json({ error: adopted.error }, { status: 400 });
+    return NextResponse.json({ id: adopted.value.id }, { status: 201 });
+  }
+
   const parsed = parseTemplateInput(body);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.errors[0], errors: parsed.errors }, { status: 400 });

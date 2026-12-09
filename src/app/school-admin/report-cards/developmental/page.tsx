@@ -28,6 +28,13 @@ type ApiTemplate = {
 type DraftStatement = { id?: string; text: string; is_active: boolean };
 type DraftCategory = { id?: string; name: string; statements: DraftStatement[] };
 
+type PlatformDesign = {
+  id: string;
+  name: string;
+  description: string | null;
+  ratings: string[];
+};
+
 type Draft = {
   id?: string;
   name: string;
@@ -50,23 +57,28 @@ const countActive = (draft: Draft) =>
 
 export default function DevelopmentalTemplatesPage() {
   const [templates, setTemplates] = useState<ApiTemplate[]>([]);
+  const [designs, setDesigns] = useState<PlatformDesign[]>([]);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [adopting, setAdopting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [templatesRes, assignmentsRes] = await Promise.all([
+      const [templatesRes, assignmentsRes, designsRes] = await Promise.all([
         fetch("/api/school-admin/developmental/templates"),
         fetch("/api/school-admin/developmental/assignments"),
+        fetch("/api/school-admin/developmental/designs"),
       ]);
       const templatesBody = await templatesRes.json().catch(() => ({}));
       const assignmentsBody = await assignmentsRes.json().catch(() => ({}));
+      const designsBody = await designsRes.json().catch(() => ({}));
       setTemplates(templatesBody.templates ?? []);
+      setDesigns(designsBody.designs ?? []);
       setClasses(assignmentsBody.classes ?? []);
       const map: Record<string, string> = {};
       for (const row of assignmentsBody.assignments ?? []) map[row.class_id] = row.template_id;
@@ -166,6 +178,26 @@ export default function DevelopmentalTemplatesPage() {
       await load();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const addDesign = async (designId: string) => {
+    setAdopting(designId);
+    try {
+      const res = await fetch("/api/school-admin/developmental/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from_platform_id: designId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not add that design");
+        return;
+      }
+      toast.success("Design added — now add your categories and statements");
+      await load();
+    } finally {
+      setAdopting(null);
     }
   };
 
@@ -387,6 +419,36 @@ export default function DevelopmentalTemplatesPage() {
 
       <Card variant="default" className="space-y-3">
         <h2 className="text-h3 font-semibold">Templates</h2>
+
+        {designs.length > 0 && (
+          <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
+            <p className="text-small font-semibold text-text-primary">Start from a design</p>
+            <p className="text-caption text-text-muted">
+              Adds a copy you can edit. The shared design itself stays unchanged.
+            </p>
+            <ul className="divide-y divide-border">
+              {designs.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div className="min-w-0">
+                    <p className="text-small font-semibold text-text-primary">{d.name}</p>
+                    <p className="text-caption text-text-muted">
+                      {(d.ratings.length ? d.ratings : DEFAULT_RATING_LABELS).join(" · ")}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={adopting === d.id}
+                    onClick={() => void addDesign(d.id)}
+                  >
+                    Add design
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {loading ? (
           <p className="text-small text-text-secondary">Loading…</p>
         ) : templates.length === 0 ? (
