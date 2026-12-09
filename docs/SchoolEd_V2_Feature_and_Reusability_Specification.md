@@ -74,8 +74,14 @@ CBT Assessment
 - Each attempt retains its own: attempt number, question snapshot, answers, timing, submission
   state, score, result.
 - Maximum attempts is set by assessment configuration.
-- **Default official-attempt rule:** the latest valid/completed attempt becomes the official
-  attempt automatically.
+- **Default official-attempt rule:** the **highest** score becomes the official attempt
+  automatically (`best`); a tie goes to the later attempt, so a retake can never lower a
+  child's mark. The rule is configurable per paper: `latest` (a retake is compulsory), `first`
+  (one-shot), `manual` (a person chooses).
+  *Changed 2026-12-08 from "latest valid/completed". Under `latest`, an accidental second sit
+  replaced a better first attempt and was published into the report card — a Year 5 PVS pupil
+  went from 48 to 9 in thirteen minutes. Defaults apply to new papers only; existing papers
+  keep their rule until the school changes it.*
 - An **authorized teacher/admin may override** the official attempt; the override must be
   explicitly recorded in the audit history.
 - The system must distinguish three distinct concepts: **attempt history**, **official attempt**,
@@ -167,7 +173,7 @@ Status key: **S1** explicitly specified · **S2** partially specified · **S3** 
 | Server-authoritative start/expiry; no continuation past expiry | **S1** |
 | Immutable per-attempt question snapshots | **S1** (PD-4) |
 | Multiple permanent historical attempts | **S1** (PD-4) |
-| Default official attempt = latest valid/completed | **S1** (PD-4) |
+| Default official attempt = best (highest score; ties to the later attempt), configurable per paper | **S1** (PD-4) |
 | Authorized override of official attempt, audited | **S1** (PD-4) |
 | Assessment bound to School/Session/Term/Class/Subject/Teacher | **S1** (PD-1) |
 | Reopen / cancel / override authority | **S2** — "explicit and audited" stated, authority not named |

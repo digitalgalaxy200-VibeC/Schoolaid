@@ -239,7 +239,7 @@ export default function TakeAttemptPage() {
             typeof body.score?.totalScore === "number" ? body.score.totalScore : null,
           fresh: true,
         });
-        toast.success(auto ? "Time is up — your paper was submitted" : "CBT submitted");
+        toast.success(auto ? "Time is up — your assessment was submitted" : "CBT submitted");
       } catch {
         toast.error("Could not reach the server. Your answers are saved — try again.");
       } finally {
@@ -293,7 +293,7 @@ export default function TakeAttemptPage() {
   if (loading) {
     return (
       <div className="p-4 tablet:p-8">
-        <p className="text-body text-text-secondary">Loading your paper…</p>
+        <p className="text-body text-text-secondary">Loading…</p>
       </div>
     );
   }
@@ -593,7 +593,7 @@ export default function TakeAttemptPage() {
             />
           ) : (
             <Card variant="default">
-              <p className="text-body text-text-secondary">This paper has no questions.</p>
+              <p className="text-body text-text-secondary">No questions on this assessment.</p>
             </Card>
           )}
 

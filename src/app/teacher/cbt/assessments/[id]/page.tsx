@@ -8,6 +8,7 @@ import { QuestionFormModal } from "../../questions/QuestionFormModal";
 import { AddQuestionsModal } from "./AddQuestionsModal";
 import { AddFromBankModal } from "./AddFromBankModal";
 import { AssessmentPreviewModal } from "./AssessmentPreviewModal";
+import { CbtInstructions } from "@/components/cbt/CbtInstructions";
 
 /**
  * CBT assessment builder (Phase 17 UI) — the questions, and publishing them.
@@ -760,7 +761,7 @@ export default function AssessmentBuilderPage() {
                 onChange={(e) => void changeComponent(e.target.value)}
                 className="block mt-1 h-11 tablet:h-10 px-3 rounded-lg border border-border bg-surface text-body text-text-primary focus:outline-none focus:border-primary disabled:opacity-60"
               >
-                <option value="">This paper has no component yet…</option>
+                <option value="">This assessment has no component yet…</option>
                 {components.map((c) => {
                   const taken = takenComponents.includes(c.id);
                   return (
@@ -1095,7 +1096,7 @@ export default function AssessmentBuilderPage() {
             variant="secondary"
             className="w-full py-3 tablet:w-auto tablet:py-2.5"
             disabled={selected.length === 0}
-            title={selected.length === 0 ? "Add questions to the paper first" : undefined}
+            title={selected.length === 0 ? "Add questions to the assessment first" : undefined}
             onClick={() => setPreviewOpen(true)}
           >
             Preview
@@ -1109,6 +1110,7 @@ export default function AssessmentBuilderPage() {
           >
             Marking &amp; results
           </Button>
+          <CbtInstructions className="w-full tablet:w-auto" />
           {/* The undo for Publish. A teacher who spots a bad question after publishing
               should not have to archive the assessment (or ask anyone) to fix it. */}
           {published && (
@@ -1224,9 +1226,9 @@ export default function AssessmentBuilderPage() {
 
       <ConfirmDialog
         open={confirmPublish}
-        title="Publish the updated paper to students?"
-        message={`${inProgress} attempt(s) are still being taken. Publishing now replaces their questions with the updated paper and asks those students to go through their answers again. ` +
-          (satPapers > 0 ? `${satPapers} submitted paper(s) are unchanged.` : "No paper has been submitted yet.")}
+        title="Publish the updated assessment to students?"
+        message={`${inProgress} attempt(s) are still being taken. Publishing now replaces their questions with the updated assessment and asks those students to go through their answers again. ` +
+          (satPapers > 0 ? `${satPapers} submitted assessment(s) are unchanged.` : "No assessment has been submitted yet.")}
         confirmLabel="Publish to students"
         cancelLabel="Not yet"
         variant="warning"

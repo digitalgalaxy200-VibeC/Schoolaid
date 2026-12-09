@@ -127,7 +127,7 @@ export function parseAssessmentInput(
       max: 600,
     }),
     official_attempt_rule:
-      oneOf(body, "official_attempt_rule", OFFICIAL_ATTEMPT_RULES, errors) ?? "latest",
+      oneOf(body, "official_attempt_rule", OFFICIAL_ATTEMPT_RULES, errors) ?? "best",
   };
 
   return errors.ok ? input : null;

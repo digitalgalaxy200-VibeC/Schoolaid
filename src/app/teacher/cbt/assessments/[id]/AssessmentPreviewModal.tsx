@@ -130,7 +130,7 @@ export function AssessmentPreviewModal({
         </Button>
       }
     >
-      {loading && <p className="text-body text-text-secondary">Loading the paper…</p>}
+      {loading && <p className="text-body text-text-secondary">Loading the assessment…</p>}
 
       {error && (
         <div className="rounded-lg border border-error bg-error-bg px-4 py-3 text-body text-error">
@@ -147,14 +147,14 @@ export function AssessmentPreviewModal({
 
           {dirty && (
             <div className="rounded-lg border border-warning bg-warning-bg px-4 py-3 text-body text-warning">
-              This is the saved paper. Your unsaved question changes are not shown — save the
-              paper first to preview them.
+              This is the saved assessment. Your unsaved question changes are not shown — save the
+              assessment first to preview them.
             </div>
           )}
 
           {total === 0 ? (
             <p className="text-body text-text-secondary">
-              No questions on this paper yet. Add questions first.
+              No questions on this assessment yet. Add questions first.
             </p>
           ) : (
             <>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card, Button, Badge, ConfirmDialog, Table, Modal, toast } from "@/components/ui";
 import { ManageAttemptsModal } from "./ManageAttemptsModal";
+import { CbtInstructions } from "@/components/cbt/CbtInstructions";
 
 /**
  * CBT marking and results (Phase 20 UI).
@@ -407,7 +408,7 @@ export default function MarkingPage() {
       return;
     }
     if (max > 0 && value > max) {
-      toast.error(`The total cannot exceed the paper's ${max} marks`);
+      toast.error(`The total cannot exceed the assessment's ${max} marks`);
       return;
     }
     // Any non-empty reason is accepted; the server records it verbatim. The old
@@ -622,19 +623,22 @@ export default function MarkingPage() {
             onClick={() => router.push(`/teacher/cbt/assessments/${assessmentId}`)}
             className="text-caption text-text-secondary hover:text-primary transition-colors"
           >
-            ← Back to the paper
+            ← Back to the assessment
           </button>
           <h1 className="text-h1 font-bold text-text-primary mt-1">
             Marking — {worklist.assessment.title}
           </h1>
         </div>
-        <Button
-          variant="secondary"
-          onClick={() => setManageOpen(true)}
-          className="w-full tablet:w-auto min-h-[44px]"
-        >
-          Manage Student Attempts
-        </Button>
+        <div className="flex w-full flex-col gap-2 tablet:w-auto tablet:flex-row tablet:items-center">
+          <CbtInstructions className="w-full tablet:w-auto" />
+          <Button
+            variant="secondary"
+            onClick={() => setManageOpen(true)}
+            className="w-full tablet:w-auto min-h-[44px]"
+          >
+            Manage Student Attempts
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 tablet:grid-cols-4 gap-3">
@@ -768,8 +772,8 @@ export default function MarkingPage() {
           <div>
             <h2 className="text-h2 font-semibold text-text-primary">Send scores to Marks</h2>
             <p className="text-caption text-text-secondary mt-1">
-              Writes each finished score into this paper&apos;s column in Marks, where it appears on
-              the report card. This is separate from <strong>publishing the paper</strong>, which
+              Writes each finished score into this assessment&apos;s column in Marks, where it appears on
+              the report card. This is separate from <strong>publishing the assessment</strong>, which
               only releases the questions to students. Preview first — nothing is written until you
               send.
             </p>
@@ -840,7 +844,7 @@ export default function MarkingPage() {
           </div>
         }
       >
-        {detailLoading && <p className="text-body text-text-secondary">Loading the paper…</p>}
+        {detailLoading && <p className="text-body text-text-secondary">Loading the assessment…</p>}
 
         {!detailLoading && detail && (
           <div className="space-y-4">
@@ -881,7 +885,7 @@ export default function MarkingPage() {
 
             {theoryQuestions.length === 0 ? (
               <p className="text-body text-text-secondary">
-                This paper has no written questions, so there is nothing to type here — the objective
+                This assessment has no written questions, so there is nothing to type here — the objective
                 answers were marked when it was submitted. Use{" "}
                 <span className="font-semibold text-text-primary">Actions</span> on the student&apos;s
                 row to correct the final score, make an attempt count, or publish.
@@ -1019,7 +1023,7 @@ export default function MarkingPage() {
                       void openAttempt(s, a);
                     }}
                   >
-                    Open paper{marked ? "" : " and mark answers"}
+                    Open answers{marked ? "" : " to mark"}
                   </Button>
                 )}
 

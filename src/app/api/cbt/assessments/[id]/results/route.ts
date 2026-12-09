@@ -99,7 +99,7 @@ export async function GET(request: Request, { params }: Params) {
   const { results, wouldPromote } = await loadPublishableResults(service, {
     schoolId: ctx.actor.schoolId,
     assessmentId: ctx.assessmentId,
-    officialAttemptRule: ctx.assessment.official_attempt_rule ?? "latest",
+    officialAttemptRule: ctx.assessment.official_attempt_rule ?? "best",
   });
 
   const push = await pushOfficialResults(service, {

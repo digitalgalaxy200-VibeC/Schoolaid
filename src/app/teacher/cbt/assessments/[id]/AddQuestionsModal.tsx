@@ -63,12 +63,12 @@ export function AddQuestionsModal({
       choice: "photo",
       ai: true,
       comingSoon: true,
-      title: "Snap a photo of the paper",
+      title: "Snap a photo of a printed test",
       icon: "📷",
       description:
-        "Take a picture of a printed test paper. The AI reads it and turns it into questions — the quickest route from paper to a digital test.",
+        "Take a picture of a printed test. The AI reads it and turns it into questions — the quickest route from print to a digital test.",
       detail:
-        "Point your camera at a printed test sheet or a textbook page. The AI reads the text and builds the questions for you, which makes it the fastest way to get an existing paper in.",
+        "Point your camera at a printed test sheet or a textbook page. The AI reads the text and builds the questions for you, which makes it the fastest way to get an existing test in.",
     },
   ];
 
