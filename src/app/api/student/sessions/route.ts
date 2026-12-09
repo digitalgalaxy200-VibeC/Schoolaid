@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyStudent } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { isTermApprovedForStudent } from "@/lib/report-card";
+import { listPublishedDevelopmentalTermIds } from "@/lib/developmental/service";
 
 /**
  * Returns sessions and terms that have published results for this student.
@@ -50,6 +51,14 @@ export async function GET() {
   const publishedTermIds = new Set(
     candidateTermIds.filter((_, i) => approvalChecks[i].approved),
   );
+
+  // A developmental class has no term_results, so its published cards are the
+  // only "results" it can have. Add those terms to the same set.
+  const developmentalTermIds = await listPublishedDevelopmentalTermIds(
+    supabase,
+    student.id as string,
+  );
+  for (const termId of developmentalTermIds) publishedTermIds.add(termId);
 
   // Build the response: sessions with their terms and published status
   const data = (sessions || []).map((session) => ({

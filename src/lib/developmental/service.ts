@@ -1,12 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
+  CardRow,
   Category,
   DevelopmentalTemplate,
   RatingOption,
   RatingValue,
   Statement,
 } from "./types";
-import { DEFAULT_RATING_LABELS } from "./types";
+import { DEFAULT_RATING_LABELS, buildCardRows, visibleCategories } from "./types";
 import type { TemplateInput } from "./validate";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -649,4 +650,478 @@ export async function createPlatformTemplate(
   }
 
   return { ok: true, value: { id: created.id as string } };
+}
+
+// ---------------------------------------------------------------------------
+// Publishing
+// ---------------------------------------------------------------------------
+
+const MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/** A date-only string from Postgres (`2025-12-12`) as `12 Dec 2025`. */
+function formatDate(value: unknown): string | null {
+  if (typeof value !== "string" || !value) return null;
+  const date = new Date(`${value.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+/** Active students in a class, exactly the roster the teacher's sheet shows. */
+async function listClassStudents(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+): Promise<Array<{ id: string }>> {
+  const { data } = await db
+    .from("students")
+    .select("id, profiles!inner(is_active)")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("profiles.is_active", true);
+  return (data ?? []).map((s) => ({ id: s.id as string }));
+}
+
+/** The term's vacation and resumption dates, from the class's fee section. */
+async function resolveTermDates(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+): Promise<{ vacation: string | null; resumption: string | null }> {
+  const { data: cls } = await db
+    .from("classes")
+    .select("section_id")
+    .eq("id", classId)
+    .eq("school_id", schoolId)
+    .maybeSingle();
+
+  let section: { vacation_date: unknown; resumption_date: unknown } | null = null;
+  if (cls?.section_id) {
+    const { data } = await db
+      .from("academic_sections")
+      .select("vacation_date, resumption_date")
+      .eq("id", cls.section_id)
+      .maybeSingle();
+    section = data ?? null;
+  }
+
+  if (!section || (!section.vacation_date && !section.resumption_date)) {
+    const { data } = await db
+      .from("academic_sections")
+      .select("vacation_date, resumption_date")
+      .eq("school_id", schoolId)
+      .eq("term_id", termId)
+      .limit(1)
+      .maybeSingle();
+    if (data) section = data;
+  }
+
+  return {
+    vacation: formatDate(section?.vacation_date),
+    resumption: formatDate(section?.resumption_date),
+  };
+}
+
+/**
+ * Publishes one class's developmental card for one term.
+ *
+ * The card is frozen here: each student gets their own row with the statement
+ * text, the ticked column and the attendance as they are today. Editing the
+ * template afterwards changes future cards, never an issued one.
+ */
+export async function publishDevelopmental(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+): Promise<Saved<{ students: number }>> {
+  const templateId = await templateIdForClass(db, schoolId, classId);
+  if (!templateId) {
+    return { ok: false, error: "This class does not use a developmental report card." };
+  }
+
+  const template = await loadTemplate(db, schoolId, templateId);
+  if (!template) {
+    return { ok: false, error: "The template assigned to this class no longer exists." };
+  }
+
+  const ratings = template.ratings
+    .filter((r) => r.is_active !== false)
+    .sort((a, b) => a.display_order - b.display_order);
+  if (ratings.length === 0) {
+    return { ok: false, error: "Add at least one rating column before publishing." };
+  }
+
+  const students = await listClassStudents(db, schoolId, classId);
+  if (students.length === 0) {
+    return { ok: false, error: "There are no students in this class." };
+  }
+
+  const studentIds = students.map((s) => s.id);
+
+  const [
+    { data: ratingRows },
+    { data: attendanceRows },
+    { data: teacherRows },
+    { data: adminRows },
+    dates,
+  ] = await Promise.all([
+    db
+      .from("developmental_ratings")
+      .select("student_id, statement_id, rating_option_id")
+      .eq("school_id", schoolId)
+      .eq("term_id", termId)
+      .in("student_id", studentIds),
+    db
+      .from("attendance_records")
+      .select("student_id, days_school_opened, days_present, days_absent")
+      .eq("school_id", schoolId)
+      .eq("term_id", termId)
+      .in("student_id", studentIds),
+    db
+      .from("teacher_comments")
+      .select("student_id, comment")
+      .eq("school_id", schoolId)
+      .eq("term_id", termId)
+      .in("student_id", studentIds),
+    db
+      .from("school_admin_comments")
+      .select("student_id, comment")
+      .eq("school_id", schoolId)
+      .eq("term_id", termId)
+      .in("student_id", studentIds),
+    resolveTermDates(db, schoolId, classId, termId),
+  ]);
+
+  const valuesByStudent = new Map<string, Record<string, string>>();
+  for (const row of ratingRows ?? []) {
+    const studentId = row.student_id as string;
+    const values = valuesByStudent.get(studentId) ?? {};
+    values[row.statement_id as string] = row.rating_option_id as string;
+    valuesByStudent.set(studentId, values);
+  }
+
+  const attendanceByStudent = new Map(
+    (attendanceRows ?? []).map((a) => [
+      a.student_id as string,
+      {
+        daysOpened: (a.days_school_opened as number | null) ?? null,
+        daysPresent: (a.days_present as number | null) ?? null,
+        daysAbsent: (a.days_absent as number | null) ?? null,
+      },
+    ]),
+  );
+  const teacherByStudent = new Map(
+    (teacherRows ?? []).map((r) => [r.student_id as string, (r.comment as string | null) ?? null]),
+  );
+  const adminByStudent = new Map(
+    (adminRows ?? []).map((r) => [r.student_id as string, (r.comment as string | null) ?? null]),
+  );
+
+  const now = new Date().toISOString();
+  const { data: submission, error: submissionError } = await db
+    .from("developmental_submissions")
+    .upsert(
+      {
+        school_id: schoolId,
+        class_id: classId,
+        term_id: termId,
+        template_id: templateId,
+        status: "published",
+        published_by: actorId,
+        published_at: now,
+        updated_at: now,
+      },
+      { onConflict: "school_id,class_id,term_id" },
+    )
+    .select("id")
+    .single();
+
+  if (submissionError || !submission) {
+    return { ok: false, error: submissionError?.message ?? "Could not publish this class." };
+  }
+
+  // Replace any previous issue for these students so the unique (student, term)
+  // constraint holds when a class is published twice in one term.
+  await db
+    .from("developmental_published_cards")
+    .delete()
+    .eq("school_id", schoolId)
+    .eq("term_id", termId)
+    .in("student_id", studentIds);
+
+  const cards = students.map((student) => ({
+    school_id: schoolId,
+    submission_id: submission.id as string,
+    student_id: student.id,
+    term_id: termId,
+    class_id: classId,
+    template_name: template.name,
+    ratings: ratings.map((r) => r.label),
+    rows: buildCardRows(template.categories, ratings, valuesByStudent.get(student.id) ?? {}),
+    attendance: attendanceByStudent.get(student.id) ?? null,
+    teacher_remark: teacherByStudent.get(student.id) ?? null,
+    principal_remark: adminByStudent.get(student.id) ?? null,
+    vacation: dates.vacation,
+    resumption: dates.resumption,
+    published_at: now,
+  }));
+
+  const { error: cardError } = await db.from("developmental_published_cards").insert(cards);
+  if (cardError) return { ok: false, error: cardError.message };
+
+  return { ok: true, value: { students: cards.length } };
+}
+
+/** Withdraws a class's developmental card from students. */
+export async function unpublishDevelopmental(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+): Promise<Saved<{ unpublished: boolean }>> {
+  const { data: submission } = await db
+    .from("developmental_submissions")
+    .select("id")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+
+  if (!submission) return { ok: true, value: { unpublished: false } };
+
+  await db
+    .from("developmental_published_cards")
+    .delete()
+    .eq("submission_id", submission.id as string);
+
+  const { error } = await db
+    .from("developmental_submissions")
+    .update({
+      status: "draft",
+      published_by: null,
+      published_at: null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", submission.id as string);
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, value: { unpublished: true } };
+}
+
+/** The publish state and fill level of every developmental class this term. */
+export async function listDevelopmentalPublishing(
+  db: SupabaseClient,
+  schoolId: string,
+): Promise<{
+  term: { id: string; name: string } | null;
+  classes: Array<{
+    class_id: string;
+    class_name: string;
+    template_name: string;
+    statements: number;
+    students: number;
+    rated: number;
+    status: "draft" | "published";
+    published_at: string | null;
+  }>;
+}> {
+  const { data: term } = await db
+    .from("academic_terms")
+    .select("id, name")
+    .eq("school_id", schoolId)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  const assignments = await listClassAssignments(db, schoolId);
+  if (assignments.length === 0) return { term: term ?? null, classes: [] };
+
+  const classIds = assignments.map((a) => a.class_id);
+  const templateIds = [...new Set(assignments.map((a) => a.template_id))];
+
+  const [{ data: classes }, { data: templates }, { data: categories }] = await Promise.all([
+    db.from("classes").select("id, name").eq("school_id", schoolId).in("id", classIds),
+    db
+      .from("developmental_templates")
+      .select("id, name")
+      .eq("school_id", schoolId)
+      .in("id", templateIds),
+    db
+      .from("developmental_categories")
+      .select("id, template_id")
+      .eq("school_id", schoolId)
+      .eq("is_active", true)
+      .in("template_id", templateIds),
+  ]);
+
+  const categoryIds = (categories ?? []).map((c) => c.id as string);
+  const { data: statements } = categoryIds.length
+    ? await db
+        .from("developmental_statements")
+        .select("id, category_id")
+        .eq("school_id", schoolId)
+        .eq("is_active", true)
+        .in("category_id", categoryIds)
+    : { data: [] as Array<{ id: string; category_id: string }> };
+
+  const templateByCategory = new Map(
+    (categories ?? []).map((c) => [c.id as string, c.template_id as string] as const),
+  );
+  const statementTemplate = new Map(
+    (statements ?? []).map((s) => [
+      s.id as string,
+      templateByCategory.get(s.category_id as string) ?? null,
+    ]),
+  );
+  const statementCount = new Map<string, number>();
+  for (const statement of statements ?? []) {
+    const templateId = templateByCategory.get(statement.category_id as string);
+    if (!templateId) continue;
+    statementCount.set(templateId, (statementCount.get(templateId) ?? 0) + 1);
+  }
+
+  const templateName = new Map((templates ?? []).map((t) => [t.id as string, t.name as string]));
+  const className = new Map((classes ?? []).map((c) => [c.id as string, c.name as string]));
+  const templateByClass = new Map(assignments.map((a) => [a.class_id, a.template_id] as const));
+
+  const { data: students } = await db
+    .from("students")
+    .select("id, class_id, profiles!inner(is_active)")
+    .eq("school_id", schoolId)
+    .in("class_id", classIds)
+    .eq("profiles.is_active", true);
+
+  const studentsByClass = new Map<string, string[]>();
+  for (const student of students ?? []) {
+    const key = student.class_id as string;
+    const list = studentsByClass.get(key) ?? [];
+    list.push(student.id as string);
+    studentsByClass.set(key, list);
+  }
+
+  const submissionsByClass = new Map<string, { status: string; published_at: string | null }>();
+  if (term?.id) {
+    const { data: submissions } = await db
+      .from("developmental_submissions")
+      .select("class_id, status, published_at")
+      .eq("school_id", schoolId)
+      .eq("term_id", term.id);
+    for (const submission of submissions ?? []) {
+      submissionsByClass.set(submission.class_id as string, {
+        status: submission.status as string,
+        published_at: (submission.published_at as string | null) ?? null,
+      });
+    }
+  }
+
+  const allStudentIds = [...studentsByClass.values()].flat();
+  const { data: ratingRows } =
+    term?.id && allStudentIds.length
+      ? await db
+          .from("developmental_ratings")
+          .select("student_id, statement_id")
+          .eq("school_id", schoolId)
+          .eq("term_id", term.id)
+          .in("student_id", allStudentIds)
+      : { data: [] as Array<{ student_id: string; statement_id: string }> };
+
+  const studentClass = new Map(
+    (students ?? []).map((s) => [s.id as string, s.class_id as string] as const),
+  );
+  const ratedByClass = new Map<string, number>();
+  for (const row of ratingRows ?? []) {
+    const classId = studentClass.get(row.student_id as string);
+    const templateId = statementTemplate.get(row.statement_id as string);
+    if (!classId || !templateId || templateByClass.get(classId) !== templateId) continue;
+    ratedByClass.set(classId, (ratedByClass.get(classId) ?? 0) + 1);
+  }
+
+  return {
+    term: term ?? null,
+    classes: assignments
+      .map((assignment) => {
+        const templateId = assignment.template_id;
+        const submission = submissionsByClass.get(assignment.class_id);
+        return {
+          class_id: assignment.class_id,
+          class_name: className.get(assignment.class_id) ?? "Unknown class",
+          template_name: templateName.get(templateId) ?? "Unknown template",
+          statements: statementCount.get(templateId) ?? 0,
+          students: (studentsByClass.get(assignment.class_id) ?? []).length,
+          rated: ratedByClass.get(assignment.class_id) ?? 0,
+          status: (submission?.status === "published" ? "published" : "draft") as
+            | "draft"
+            | "published",
+          published_at: submission?.published_at ?? null,
+        };
+      })
+      .sort((a, b) => a.class_name.localeCompare(b.class_name)),
+  };
+}
+
+/** A student's frozen developmental card, or null if the class is not published. */
+export async function loadPublishedDevelopmentalCard(
+  db: SupabaseClient,
+  studentId: string,
+  termId: string,
+): Promise<{
+  class_id: string;
+  template_name: string;
+  ratings: string[];
+  rows: CardRow[];
+  attendance: {
+    daysOpened: number | null;
+    daysPresent: number | null;
+    daysAbsent: number | null;
+  } | null;
+  teacher_remark: string | null;
+  principal_remark: string | null;
+  vacation: string | null;
+  resumption: string | null;
+  published_at: string;
+} | null> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select(
+      "class_id, template_name, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at",
+    )
+    .eq("student_id", studentId)
+    .eq("term_id", termId)
+    .maybeSingle();
+
+  if (!data) return null;
+
+  return {
+    class_id: data.class_id as string,
+    template_name: data.template_name as string,
+    ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
+    rows: Array.isArray(data.rows) ? (data.rows as CardRow[]) : [],
+    attendance:
+      (data.attendance as {
+        daysOpened: number | null;
+        daysPresent: number | null;
+        daysAbsent: number | null;
+      } | null) ?? null,
+    teacher_remark: (data.teacher_remark as string | null) ?? null,
+    principal_remark: (data.principal_remark as string | null) ?? null,
+    vacation: (data.vacation as string | null) ?? null,
+    resumption: (data.resumption as string | null) ?? null,
+    published_at: data.published_at as string,
+  };
+}
+
+/** Term ids for which this student has a published developmental card. */
+export async function listPublishedDevelopmentalTermIds(
+  db: SupabaseClient,
+  studentId: string,
+): Promise<Set<string>> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select("term_id")
+    .eq("student_id", studentId);
+  return new Set((data ?? []).map((row) => row.term_id as string));
 }

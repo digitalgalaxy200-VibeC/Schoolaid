@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Card, toast } from "@/components/ui";
+import { Button, Card, Badge, toast } from "@/components/ui";
 import { MAX_STATEMENTS, DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
 
 /**
@@ -35,6 +35,22 @@ type PlatformDesign = {
   ratings: string[];
 };
 
+type PublishingRow = {
+  class_id: string;
+  class_name: string;
+  template_name: string;
+  statements: number;
+  students: number;
+  rated: number;
+  status: "draft" | "published";
+  published_at: string | null;
+};
+
+type PublishingState = {
+  term: { id: string; name: string } | null;
+  classes: PublishingRow[];
+};
+
 type Draft = {
   id?: string;
   name: string;
@@ -58,27 +74,36 @@ const countActive = (draft: Draft) =>
 export default function DevelopmentalTemplatesPage() {
   const [templates, setTemplates] = useState<ApiTemplate[]>([]);
   const [designs, setDesigns] = useState<PlatformDesign[]>([]);
+  const [publishing, setPublishing] = useState<PublishingState | null>(null);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [adopting, setAdopting] = useState<string | null>(null);
+  const [publishingBusy, setPublishingBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [templatesRes, assignmentsRes, designsRes] = await Promise.all([
+      const [templatesRes, assignmentsRes, designsRes, publishRes] = await Promise.all([
         fetch("/api/school-admin/developmental/templates"),
         fetch("/api/school-admin/developmental/assignments"),
         fetch("/api/school-admin/developmental/designs"),
+        fetch("/api/school-admin/developmental/publish"),
       ]);
       const templatesBody = await templatesRes.json().catch(() => ({}));
       const assignmentsBody = await assignmentsRes.json().catch(() => ({}));
       const designsBody = await designsRes.json().catch(() => ({}));
+      const publishBody = await publishRes.json().catch(() => ({}));
       setTemplates(templatesBody.templates ?? []);
       setDesigns(designsBody.designs ?? []);
+      setPublishing(
+        publishBody && Array.isArray(publishBody.classes)
+          ? { term: publishBody.term ?? null, classes: publishBody.classes }
+          : null,
+      );
       setClasses(assignmentsBody.classes ?? []);
       const map: Record<string, string> = {};
       for (const row of assignmentsBody.assignments ?? []) map[row.class_id] = row.template_id;
@@ -198,6 +223,30 @@ export default function DevelopmentalTemplatesPage() {
       await load();
     } finally {
       setAdopting(null);
+    }
+  };
+
+  const publishClass = async (classId: string, action: "publish" | "unpublish") => {
+    setPublishingBusy(classId);
+    try {
+      const res = await fetch("/api/school-admin/developmental/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_id: classId, action }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not update publishing");
+        return;
+      }
+      toast.success(
+        action === "publish"
+          ? "Published — students can now download their card"
+          : "Withdrawn from students",
+      );
+      await load();
+    } finally {
+      setPublishingBusy(null);
     }
   };
 
@@ -501,6 +550,66 @@ export default function DevelopmentalTemplatesPage() {
             </li>
           ))}
         </ul>
+      </Card>
+
+      <Card variant="default" className="space-y-3">
+        <h2 className="text-h3 font-semibold">Publishing to students</h2>
+        <p className="text-small text-text-secondary">
+          A published card appears in the student portal, ready to download. Publishing
+          freezes the card, so editing a template later does not change one already issued.
+          If ticks change after publishing, publish again to update students.
+        </p>
+
+        {!publishing?.term ? (
+          <p className="text-small text-text-secondary">There is no active term.</p>
+        ) : publishing.classes.length === 0 ? (
+          <p className="text-small text-text-secondary">
+            No class uses a developmental card yet. Assign one above first.
+          </p>
+        ) : (
+          <>
+            <p className="text-caption text-text-muted">Current term: {publishing.term.name}</p>
+            <ul className="divide-y divide-border">
+              {publishing.classes.map((row) => {
+                const total = row.statements * row.students;
+                const published = row.status === "published";
+                return (
+                  <li
+                    key={row.class_id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-body font-semibold text-text-primary">
+                        {row.class_name}
+                      </p>
+                      <p className="text-caption text-text-muted">
+                        {row.template_name} · {row.students} students · {row.rated}/{total} ticks
+                        {published && row.published_at
+                          ? ` · published ${new Date(row.published_at).toLocaleDateString()}`
+                          : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={published ? "success" : "default"}>
+                        {published ? "Published" : "Not published"}
+                      </Badge>
+                      <Button
+                        variant={published ? "secondary" : "primary"}
+                        size="sm"
+                        loading={publishingBusy === row.class_id}
+                        onClick={() =>
+                          void publishClass(row.class_id, published ? "unpublish" : "publish")
+                        }
+                      >
+                        {published ? "Withdraw" : "Publish"}
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
       </Card>
     </div>
   );
