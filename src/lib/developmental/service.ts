@@ -6,6 +6,7 @@ import type {
   RatingValue,
   Statement,
 } from "./types";
+import { DEFAULT_RATING_LABELS } from "./types";
 import type { TemplateInput } from "./validate";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -48,6 +49,7 @@ export async function listTemplates(
     .from("developmental_templates")
     .select("id, name, description, is_active, created_at")
     .eq("school_id", schoolId)
+    .eq("is_platform", false)
     .order("created_at");
 
   if (!templates?.length) return [];
@@ -506,4 +508,145 @@ export async function saveRatings(
 
   if (error) return { ok: false, error: error.message };
   return { ok: true, value: { saved: rows.length } };
+}
+
+/**
+ * The platform's shelf of designs — what the super admin curates and every school
+ * may read. A platform template carries a name and its rating columns only; the
+ * categories and statements belong to whichever school adopts it.
+ */
+export async function listPlatformTemplates(db: SupabaseClient) {
+  const { data: templates } = await db
+    .from("developmental_templates")
+    .select("id, name, description, is_active")
+    .eq("is_platform", true)
+    .order("name");
+
+  if (!templates?.length) return [];
+
+  const { data: options } = await db
+    .from("developmental_rating_options")
+    .select("template_id, label, display_order")
+    .in("template_id", templates.map((t) => t.id as string))
+    .eq("is_active", true)
+    .order("display_order");
+
+  return templates.map((t) => ({
+    id: t.id as string,
+    name: t.name as string,
+    description: (t.description as string | null) ?? null,
+    is_active: Boolean(t.is_active),
+    ratings: (options ?? [])
+      .filter((o) => o.template_id === t.id)
+      .map((o) => o.label as string),
+  }));
+}
+
+/**
+ * Copies a platform design into a school, so the school can edit it without
+ * touching the shelf every other school reads from.
+ */
+export async function adoptPlatformTemplate(
+  db: SupabaseClient,
+  schoolId: string,
+  actorId: string | null,
+  platformTemplateId: string,
+): Promise<Saved<{ id: string }>> {
+  const { data: source } = await db
+    .from("developmental_templates")
+    .select("id, name, description")
+    .eq("id", platformTemplateId)
+    .eq("is_platform", true)
+    .maybeSingle();
+
+  if (!source) return { ok: false, error: "That design is not in the library." };
+
+  const { data: options } = await db
+    .from("developmental_rating_options")
+    .select("label, display_order")
+    .eq("template_id", platformTemplateId)
+    .eq("is_active", true)
+    .order("display_order");
+
+  const { data: created, error } = await db
+    .from("developmental_templates")
+    .insert({
+      school_id: schoolId,
+      name: source.name as string,
+      description: (source.description as string | null) ?? null,
+      is_active: true,
+      is_platform: false,
+      created_by: actorId,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    return { ok: false, error: error?.message ?? "Could not add that design." };
+  }
+
+  const rows = (options ?? []).map((o, index) => ({
+    school_id: schoolId,
+    template_id: created.id as string,
+    label: o.label as string,
+    display_order: Number(o.display_order ?? index),
+  }));
+  if (rows.length) {
+    const { error: optionError } = await db
+      .from("developmental_rating_options")
+      .insert(rows);
+    if (optionError) return { ok: false, error: optionError.message };
+  }
+
+  return { ok: true, value: { id: created.id as string } };
+}
+
+/**
+ * Adds a design to the platform shelf. Like the seeded "Early Years" starter, it
+ * carries a name and rating columns only — never categories or statements, which
+ * belong to whichever school adopts it.
+ */
+export async function createPlatformTemplate(
+  db: SupabaseClient,
+  actorId: string | null,
+  input: { name: string; description?: string | null; ratings?: string[] },
+): Promise<Saved<{ id: string }>> {
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Give the design a name." };
+
+  const { data: created, error } = await db
+    .from("developmental_templates")
+    .insert({
+      school_id: null,
+      name,
+      description: input.description?.trim() || null,
+      is_active: true,
+      is_platform: true,
+      created_by: actorId,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    return { ok: false, error: error?.message ?? "Could not create the design." };
+  }
+
+  const labels = (input.ratings?.length ? input.ratings : DEFAULT_RATING_LABELS)
+    .map((label) => label.trim())
+    .filter(Boolean);
+
+  if (labels.length) {
+    const { error: optionError } = await db.from("developmental_rating_options").insert(
+      labels.map((label, index) => ({
+        school_id: null,
+        template_id: created.id as string,
+        label,
+        display_order: index,
+        is_active: true,
+      })),
+    );
+    if (optionError) return { ok: false, error: optionError.message };
+  }
+
+  return { ok: true, value: { id: created.id as string } };
 }

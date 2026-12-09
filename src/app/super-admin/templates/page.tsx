@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Badge, Button } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
+import {
+  DevelopmentalCard,
+  type DevelopmentalCardData,
+} from "@/components/developmental/DevelopmentalCard";
 import { ReportCardData } from "@/lib/types/report-card";
+import { DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
 
 const DUMMY_DATA: ReportCardData = {
   school: { name: "Sample Academy", logo_url: null, address: "123 Learning Lane, Lagos", phone: "+234 800 000 0000", email: "info@sample.edu", motto: "Excellence in Learning" },
@@ -47,17 +52,62 @@ type Template = {
   created_at: string; sections: [{ count: number }];
 };
 
+type PlatformDesign = {
+  id: string; name: string; description: string | null;
+  is_active: boolean; ratings: string[];
+};
+
+/**
+ * A design preview, not a claim about content: the platform starter carries the
+ * rating columns but no statements, so the preview shows the card's shape with
+ * empty rows. A school fills those rows with its own observations.
+ */
+const developmentalPreview = (design: PlatformDesign): DevelopmentalCardData => ({
+  school: {
+    name: "Sample Academy",
+    logo_url: null,
+    motto: "Excellence in Learning",
+    address: "123 Learning Lane, Lagos",
+    phone: "+234 800 000 0000",
+  },
+  student: {
+    name: "John Doe",
+    class_name: "Nursery 2",
+    term: "Second Term",
+    session: "2025/2026",
+    photo_url: null,
+  },
+  attendance: { daysOpened: 65, daysPresent: 62, daysAbsent: 3 },
+  vacation: "12 Dec 2025",
+  resumption: "8 Jan 2026",
+  teacherRemark: null,
+  principalRemark: null,
+  templateName: design.name,
+  ratings: design.ratings.length ? design.ratings : DEFAULT_RATING_LABELS,
+  rows: [],
+});
+
 export default function TemplateLibraryPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
+  const [designs, setDesigns] = useState<PlatformDesign[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
 
   const load = () => {
     setLoading(true);
-    fetch("/api/super-admin/templates")
-      .then((r) => r.json())
-      .then((d) => setTemplates(Array.isArray(d) ? d : []))
+    Promise.all([
+      fetch("/api/super-admin/templates")
+        .then((r) => r.json())
+        .catch(() => []),
+      fetch("/api/super-admin/developmental/designs")
+        .then((r) => r.json())
+        .catch(() => ({})),
+    ])
+      .then(([academic, developmental]) => {
+        setTemplates(Array.isArray(academic) ? academic : []);
+        setDesigns(Array.isArray(developmental?.designs) ? developmental.designs : []);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -105,11 +155,58 @@ export default function TemplateLibraryPage() {
         <Button onClick={createTemplate} loading={creating}>+ New Design</Button>
       </div>
 
+      {designs.length > 0 && (
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-h2 font-bold">Developmental designs</h2>
+            <p className="text-small text-text-muted">
+              Platform starters for classes assessed by observation. A school adds one
+              and writes its own categories and statements — the starter stays on the
+              shelf for every school.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 desktop:grid-cols-2 gap-6">
+            {designs.map((d) => (
+              <Card key={d.id} variant="default" className="overflow-hidden hover:shadow-lg transition-shadow">
+                <div className="bg-gray-100 border-b border-border overflow-hidden" style={{ height: "260px" }}>
+                  <div
+                    className="origin-top-left"
+                    style={{ transform: "scale(0.28)", width: "357%", height: "357%" }}
+                  >
+                    <DevelopmentalCard data={developmentalPreview(d)} />
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  <div className="flex items-center justify-between mb-1">
+                    <h3 className="text-h3 font-bold">{d.name}</h3>
+                    <Badge variant="info">Platform</Badge>
+                  </div>
+                  {d.description && (
+                    <p className="text-small text-text-muted mb-2">{d.description}</p>
+                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(d.ratings.length ? d.ratings : DEFAULT_RATING_LABELS).map((label) => (
+                      <span
+                        key={label}
+                        className="rounded-full bg-border px-2 py-0.5 text-caption font-semibold text-text-secondary"
+                      >
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+
       {templates.length === 0 ? (
         <Card variant="default" className="text-center py-16">
           <div className="text-5xl mb-4">📄</div>
-          <p className="text-h3 font-bold mb-2">No Templates Yet</p>
-          <p className="text-small text-text-muted mb-4">Create your first report card design to build the platform's template library.</p>
+          <p className="text-h3 font-bold mb-2">No Academic Designs Yet</p>
+          <p className="text-small text-text-muted mb-4">Create a report card design to build the platform&apos;s template library.</p>
           <Button onClick={createTemplate} loading={creating}>Create First Template</Button>
         </Card>
       ) : (
