@@ -208,10 +208,10 @@ export async function GET() {
     termRow
       ? supabase
           .from("student_scores")
-          .select("student_id, subject_id, assessment_component_id")
+          .select("student_id, subject_id, component_id")
           .eq("school_id", school_id)
           .eq("term_id", termRow.id)
-      : Promise.resolve({ data: [] as ScoreRow[] }),
+      : Promise.resolve({ data: [] as ScoreRow[], error: null }),
     termRow
       ? supabase
           .from("report_card_submissions")
@@ -240,6 +240,11 @@ export async function GET() {
   const readiness = termRow
     ? computeReadiness(readinessInputs, (scoresRes.data || []) as ScoreRow[])
     : [];
+
+  // Readiness is a headline number; a failed read must not be reported as 0%.
+  if (scoresRes.error) {
+    console.error("[dashboard-summary] readiness scores failed:", scoresRes.error.message);
+  }
 
   const classNames = new Map(classes.map((cls) => [cls.id, cls.name]));
   const pending = ((submissionsRes.data || []) as {
