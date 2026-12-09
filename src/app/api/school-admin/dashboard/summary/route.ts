@@ -61,8 +61,15 @@ export async function GET() {
       .order("name"),
     supabase
       .from("students")
-      .select("id, class_id, profiles!inner(is_active)")
+      // ACTIVE STUDENTS ONLY. Readiness is a count of marks still owed for this
+      // term; a child who has left, been deactivated or graduated owes nothing,
+      // and counting them made every class look permanently behind. `is_active`
+      // is the archive flag kept in step with the profile (migration 078), and
+      // `status` is read so a graduated child is skipped even if their account
+      // is still on.
+      .select("id, class_id, status, is_active, profiles!inner(is_active)")
       .eq("school_id", school_id)
+      .eq("is_active", true)
       .eq("profiles.is_active", true),
     supabase
       .from("teachers")
@@ -168,6 +175,9 @@ export async function GET() {
   const studentsByClass = new Map<string, string[]>();
   let studentsWithoutClass = 0;
   for (const student of students) {
+    // Graduated children keep their class row; they are not part of this term's
+    // readiness, so they are skipped rather than silently scored as missing.
+    if ((student as { status?: string | null }).status === "graduated") continue;
     if (!student.class_id) {
       studentsWithoutClass += 1;
       continue;
