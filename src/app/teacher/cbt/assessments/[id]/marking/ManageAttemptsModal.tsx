@@ -163,7 +163,7 @@ export function ManageAttemptsModal({
         return;
       }
       toast.success(
-        `${student.name} can now use ${body.allowance} attempt(s) on this paper`,
+        `${student.name} can now use ${body.allowance} attempt(s) on this assessment`,
       );
       setGrantCounts((c) => ({ ...c, [student.student_id]: "1" }));
       setGrantReasons((r) => ({ ...r, [student.student_id]: "" }));
@@ -229,10 +229,10 @@ export function ManageAttemptsModal({
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         const problems = Array.isArray(body.problems) ? body.problems.join("; ") : null;
-        toast.error(problems || body.error || "Could not make the paper available");
+        toast.error(problems || body.error || "Could not make the assessment available");
         return;
       }
-      toast.success("This paper is available to students again");
+      toast.success("This assessment is available to students again");
       await load();
       onChanged?.();
     } catch {
@@ -289,9 +289,9 @@ export function ManageAttemptsModal({
           {unpublished && (
             <div className="rounded-lg border border-warning bg-warning-bg px-4 py-3 space-y-3">
               <p className="text-body text-text-primary">
-                This paper is <span className="font-semibold">not available</span> to students
-                right now. Any grant below is saved, but the student cannot start until the paper
-                is available again — and reopening applies to the whole class.
+                This assessment is <span className="font-semibold">not available</span> to students
+                right now. Any grant below is saved, but the student cannot start until the
+                assessment is available again — and reopening applies to the whole class.
               </p>
               <Button
                 variant="primary"
@@ -523,7 +523,7 @@ export function ManageAttemptsModal({
                         </Button>
                         <p className="text-caption text-text-secondary">
                           {unpublished
-                            ? `${student.name} can sit more attempts once this paper is available to students again.`
+                            ? `${student.name} can sit more attempts once this assessment is available to students again.`
                             : `${student.name} can start another attempt as soon as this is saved.`}
                         </p>
                       </div>

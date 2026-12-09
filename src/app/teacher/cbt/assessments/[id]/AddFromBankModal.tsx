@@ -419,7 +419,7 @@ export function AddFromBankModal({
                       disabled={isAdded}
                       onClick={() => reuse(q)}
                     >
-                      {isAdded ? "On the paper" : "Reuse"}
+                      {isAdded ? "Already added" : "Reuse"}
                     </Button>
                     <Button
                       size="sm"

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, Modal, Table, toast } from "@/components/ui";
 import { AiQuestionImportModal } from "./AiQuestionImportModal";
 import { QuestionFormModal } from "./QuestionFormModal";
+import { CbtInstructions } from "@/components/cbt/CbtInstructions";
 
 /**
  * Question bank (teacher-facing) — a repository of saved questions, viewed one
@@ -274,7 +275,7 @@ export default function QuestionBankPage() {
           {q.locked ? (
             <>
               {" · "}
-              <span className="font-semibold text-warning">On a live paper</span>
+              <span className="font-semibold text-warning">On a live assessment</span>
             </>
           ) : null}
         </span>
@@ -320,12 +321,15 @@ export default function QuestionBankPage() {
 
   return (
     <div className="p-4 tablet:p-8 space-y-6">
-      <div>
-        <h1 className="text-h1 font-bold text-text-primary">Question bank</h1>
-        <p className="text-body text-text-secondary mt-1">
-          Saved questions, filed under a class and subject. Questions saved here can be used in any
-          CBT assessment for that class and subject.
-        </p>
+      <div className="flex flex-col gap-3 tablet:flex-row tablet:items-start tablet:justify-between">
+        <div>
+          <h1 className="text-h1 font-bold text-text-primary">Question bank</h1>
+          <p className="text-body text-text-secondary mt-1">
+            Saved questions, filed under a class and subject. Questions saved here can be used in any
+            CBT assessment for that class and subject.
+          </p>
+        </div>
+        <CbtInstructions className="w-full tablet:w-auto" />
       </div>
 
       {classesError && (

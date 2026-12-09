@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Button, Input, Badge, Table, Modal, toast } from "@/components/ui";
+import { CbtInstructions } from "@/components/cbt/CbtInstructions";
 
 /**
  * CBT assessments (Phase 17 UI) — the list, and creating one.
@@ -260,7 +261,7 @@ export default function AssessmentsPage() {
       return;
     }
     if (!form.subject_id && form.class_id && subjects.length > 0) {
-      setFormError("Choose the subject — it decides which questions this paper can draw from.");
+      setFormError("Choose the subject — it decides which questions this assessment can draw from.");
       return;
     }
     // Asked once, here. The builder shows it read-only afterwards, so the two
@@ -378,15 +379,18 @@ export default function AssessmentsPage() {
           <h1 className="text-h1 font-bold text-text-primary">CBT assessments</h1>
           <p className="text-body text-text-secondary mt-1">
             {activeClass
-              ? `Papers for ${activeClass.name} — drafts and published.`
+              ? `Assessments for ${activeClass.name} — drafts and published.`
               : "Choose the class you are working in."}
           </p>
         </div>
-        {activeClassId && (
-          <Button variant="primary" onClick={openNew} className="w-full tablet:w-auto">
-            New assessment
-          </Button>
-        )}
+        <div className="flex flex-col gap-2 tablet:flex-row tablet:items-center">
+          <CbtInstructions className="w-full tablet:w-auto" />
+          {activeClassId && (
+            <Button variant="primary" onClick={openNew} className="w-full tablet:w-auto">
+              New assessment
+            </Button>
+          )}
+        </div>
       </div>
 
       {!term && (
