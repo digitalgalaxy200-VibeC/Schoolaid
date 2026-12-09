@@ -30,7 +30,13 @@ const NAV_GROUPS: NavGroup[] = [
   },
   {
     group: "BILLING",
-    items: [{ label: "Subscriptions", href: "/super-admin/subscriptions" }],
+    items: [
+      { label: "Billing overview", href: "/super-admin/billing" },
+      { label: "Invoices", href: "/super-admin/billing/invoices" },
+      { label: "Pricing & Features", href: "/super-admin/billing/pricing" },
+      { label: "Billing settings", href: "/super-admin/billing/settings" },
+      { label: "Subscriptions (legacy)", href: "/super-admin/subscriptions" },
+    ],
   },
   {
     group: "SYSTEM",

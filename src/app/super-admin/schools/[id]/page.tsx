@@ -553,7 +553,21 @@ export default function SchoolDetailPage() {
             {formatDate(school.created_at)}
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Button
+            variant="secondary"
+            onClick={() => router.push(`/super-admin/billing/invoices?school_id=${school.id}`)}
+          >
+            Billing
+          </Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              router.push(`/super-admin/billing/invoices/new?school_id=${school.id}`)
+            }
+          >
+            New invoice
+          </Button>
           <Button
             variant="accent"
             onClick={handleImpersonate}
