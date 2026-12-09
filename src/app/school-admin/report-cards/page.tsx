@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { Badge, Card } from "@/components/ui";
 import { ReviewDetail } from "./ReviewDetail";
 import { formatDateTime } from "@/lib/dates";
@@ -66,9 +67,17 @@ export default function ReportCardReviewPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-h2 font-bold">Report Cards</h1>
-        <p className="text-small text-text-muted">{activeTerm.session_name} — {activeTerm.name} · Review and approve report cards submitted by Class Teachers.</p>
+      <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
+        <div>
+          <h1 className="text-h2 font-bold">Report Cards</h1>
+          <p className="text-small text-text-muted">{activeTerm.session_name} — {activeTerm.name} · Review and approve report cards submitted by Class Teachers.</p>
+        </div>
+        <Link
+          href="/school-admin/report-cards/developmental"
+          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg border border-border bg-surface text-small font-semibold text-primary hover:bg-bg"
+        >
+          Developmental report card
+        </Link>
       </div>
 
       {classes.length === 0 ? (
