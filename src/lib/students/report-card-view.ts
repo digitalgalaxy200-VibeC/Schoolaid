@@ -117,6 +117,7 @@ export function toReportCardData(record: StaffReportCardRecord): ReportCardData 
       admin: record.admin_comment,
     },
     gradingScales: record.grading_scales,
+    design: record.design ?? null,
     settings: record.settings as ReportCardData["settings"],
     isDraft: record.is_draft || record.is_retracted,
   };

@@ -10,6 +10,7 @@ import {
 } from "./lib";
 import { saveDraft, loadDraft, clearDraft } from "./draft";
 import { formatDateTime } from "@/lib/dates";
+import type { ReportCardData } from "@/lib/types/report-card";
 
 type ClassInfo = { id: string; name: string; grade: string; role: string; status: string };
 type Term = { id: string; name: string; session_name: string } | null;
@@ -55,6 +56,7 @@ export default function PrepareReportCardPage() {
   const [status, setStatus] = useState("draft");
   const [returnReason, setReturnReason] = useState<string | null>(null);
   const [settings, setSettings] = useState<any>(null);
+  const [design, setDesign] = useState<ReportCardData["design"]>(null);
   const [school, setSchool] = useState<{ name: string; logo_url: string | null; address: string | null; email?: string | null; phone?: string | null; motto?: string | null } | null>(null);
   const [lastSaved, setLastSaved] = useState<string>("");
 
@@ -155,6 +157,7 @@ export default function PrepareReportCardPage() {
     setStatus(d.submission?.status || "draft");
     setReturnReason(d.submission?.return_reason || null);
     setSettings(d.settings || null);
+    setDesign(d.design || null);
     setSchool(d.school || null);
     if (d.lastAudit) {
       const who = (Array.isArray(d.lastAudit.profiles) ? d.lastAudit.profiles[0] : d.lastAudit.profiles)?.full_name || "";
@@ -890,6 +893,7 @@ export default function PrepareReportCardPage() {
           adminRemark={adminRemarks[previewStudent.id] || undefined}
           status={status}
           settings={settings}
+          design={design}
         />
       )}
     </div>

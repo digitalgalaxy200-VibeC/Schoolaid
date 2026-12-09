@@ -20,6 +20,7 @@ interface Props {
   components?: { id: string; name: string; maximum_score: number }[];
   status?: string;
   settings?: any;
+  design?: ReportCardData["design"];
 }
 
 
@@ -27,6 +28,7 @@ export function PreviewModal({
   isOpen, onClose, school, className, termLabel, student, subjects, scores, maxTotal,
   grading, psychomotorTraits, affectiveTraits, position, totalStudents,
   attendance, traitValues, remark, adminRemark, components = [], status = "draft", settings,
+  design,
 }: Props) {
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState("");
@@ -80,6 +82,7 @@ export function PreviewModal({
     remarks: { teacher: remark, admin: adminRemark || null },
     gradingScales: grading, isDraft: status !== "published",
     settings,
+    design: design ?? null,
   };
 
   const handleDownload = async () => {

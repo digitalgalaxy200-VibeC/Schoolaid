@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Button, Input, Badge, Table, Modal, toast } from "@/components/ui";
-import { CbtInstructions } from "@/components/cbt/CbtInstructions";
+import { CbtHelpCentre } from "@/components/cbt/CbtHelpCentre";
 
 /**
  * CBT assessments (Phase 17 UI) — the list, and creating one.
@@ -384,7 +384,7 @@ export default function AssessmentsPage() {
           </p>
         </div>
         <div className="flex flex-col gap-2 tablet:flex-row tablet:items-center">
-          <CbtInstructions className="w-full tablet:w-auto" />
+          <CbtHelpCentre className="w-full tablet:w-auto" />
           {activeClassId && (
             <Button variant="primary" onClick={openNew} className="w-full tablet:w-auto">
               New assessment

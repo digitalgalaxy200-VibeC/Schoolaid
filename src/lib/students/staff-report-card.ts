@@ -1,5 +1,6 @@
 import { getServiceClient } from "@/lib/supabase/service";
-import { resolveTemplateRows } from "@/lib/report-card";
+import { resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
+import type { ReportCardDesign } from "@/lib/types/report-card";
 import {
   computePositions,
   readConfigurationSnapshot,
@@ -80,6 +81,8 @@ export type StaffReportCardRecord = {
     principal_remark?: string | null;
   }>;
   settings: Record<string, unknown> | null;
+  /** The design assigned to this class's grade level, or null for the built-in. */
+  design?: ReportCardDesign | null;
   has_results: boolean;
   is_draft: boolean;
   submission_status: string | null;
@@ -175,7 +178,7 @@ export async function loadStaffReportCard(
     "";
 
   // ── Everything else the card renders ──────────────────────────────────────
-  const [attendanceRes, psychoRes, affRes, teacherRes, adminRes, schoolRes, componentsRes, settingsRes, submissionRes, sessionRes] =
+  const [attendanceRes, psychoRes, affRes, teacherRes, adminRes, schoolRes, componentsRes, settingsRes, submissionRes, sessionRes, design] =
     await Promise.all([
       db
         .from("attendance_records")
@@ -233,6 +236,9 @@ export async function loadStaffReportCard(
             .eq("school_id", school_id)
             .maybeSingle()
         : Promise.resolve({ data: null }),
+      publishedClassId
+        ? resolveReportCardDesign(db, { schoolId: school_id, classId: publishedClassId })
+        : Promise.resolve(null),
     ]);
 
   // ── Position and roster size ──────────────────────────────────────────────
@@ -384,6 +390,7 @@ export async function loadStaffReportCard(
       admin_comment: (adminRes.data?.comment as string | undefined) ?? null,
       grading_scales: gradingScales,
       settings: card.settings ?? null,
+      design: design ?? null,
       has_results: results.length > 0,
       // The card is a draft unless every final row was published, matching the
       // badge the Academic Records term list shows.

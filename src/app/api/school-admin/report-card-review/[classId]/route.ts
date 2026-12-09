@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { getActiveTerm, resolveTemplateRows } from "@/lib/report-card";
+import { getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { buildSnapshotPatch } from "@/lib/report-card-snapshot";
 
 export async function GET(request: Request, { params }: { params: Promise<{ classId: string }> }) {
@@ -73,6 +73,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     supabase.from("schools").select("name, logo_url, address, email, phone, motto").eq("id", school_id).single(),
   ]);
 
+  // The design assigned to this class's grade level, if any. Read-only; null
+  // means the built-in card, exactly as before this feature existed.
+  const design = await resolveReportCardDesign(supabase, { schoolId: school_id, classId });
+
   let submittedByName: string | null = null;
   if (submission?.submitted_by) {
     const { data: p } = await supabase.from("profiles").select("full_name").eq("id", submission.submitted_by).maybeSingle();
@@ -97,6 +101,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     submission: submission ? { ...submission, submittedByName } : { status: "draft" },
     settings: settings || null,
     school: school || null,
+    design,
   });
 }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyStudent } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { isTermApprovedForStudent, isTermRetractedForStudent, resolveTemplateRows } from "@/lib/report-card";
+import { isTermApprovedForStudent, isTermRetractedForStudent, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { readConfigurationSnapshot, resolveCardConfiguration } from "@/lib/report-card-snapshot";
 
 /** One row of a grading key, whether the live table or a publication snapshot supplied it. */
@@ -133,6 +133,13 @@ export async function GET(
   // student's current class meant a promoted student's old report card re-rendered
   // itself against the new class's components and grading bands.
   const classId = publishedClassId ?? student.class_id ?? "";
+
+  // The design the school assigned to this class's grade level. Null keeps the
+  // built-in card, so an unassigned school renders exactly as before.
+  const design = classId
+    ? await resolveReportCardDesign(supabase, { schoolId: school_id, classId })
+    : null;
+
   const [components, gradingRows, psychomotorTraits, affectiveTraits] = await Promise.all([
     resolveTemplateRows(school_id, classId, "class_components_templates", "components_templates", "components_rows"),
     resolveTemplateRows(school_id, classId, "class_grading_templates", "grading_templates", "grading_rows", "minimum_score"),
@@ -304,6 +311,7 @@ export async function GET(
     admin_comment: compiledAdminComment,
     grading_scales: gradingScales || [],
     settings: card.settings || null,
+    design,
     has_results: (termResults || []).length > 0,
   });
 }

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient } from "@/lib/supabase/service";
+import type { ReportCardDesign } from "@/lib/types/report-card";
 
 /** Resolve the teachers.id row for a profile, or null. */
 export async function getTeacherByProfile(userId: string) {
@@ -75,6 +76,129 @@ export async function resolveTemplateRows(
   if (!templateId) return [];
   const { data: rows } = await supabase.from(rowsTable).select("*").eq("template_id", templateId).order(orderBy);
   return rows || [];
+}
+
+/** The built-in design, used whenever a school has assigned no template. */
+export const DEFAULT_REPORT_CARD_COLORS = {
+  primary: "#2748A9",
+  accent: "#E78C20",
+  text: "#1A1A1A",
+};
+
+/**
+ * Merges a template's sections with the school's own per-section overrides.
+ *
+ * Pure and exported so the precedence rules are testable without a database:
+ * a school config wins over the template for both `enabled` and the label, and
+ * the result keeps the template's display order.
+ */
+export function mergeDesignSections(
+  sections: Array<{
+    section_key: string;
+    label: string | null;
+    display_order: number | null;
+    is_enabled: boolean | null;
+  }>,
+  configs: Array<{
+    section_key: string;
+    is_enabled: boolean | null;
+    custom_label: string | null;
+  }>,
+): ReportCardDesign["sections"] {
+  const configByKey = new Map(configs.map((config) => [config.section_key, config]));
+
+  return sections
+    .slice()
+    .sort((a, b) => Number(a.display_order ?? 0) - Number(b.display_order ?? 0))
+    .map((section) => {
+      const config = configByKey.get(section.section_key);
+      const custom = config?.custom_label?.trim();
+      return {
+        key: section.section_key,
+        label: custom || section.label || section.section_key,
+        enabled: config ? config.is_enabled !== false : section.is_enabled !== false,
+      };
+    });
+}
+
+/**
+ * The report-card design assigned to a class's grade level, or null.
+ *
+ * WHY GRADE LEVEL, NOT CLASS: the school-admin screen (`school_template_assignments`)
+ * assigns a published design per `classes.grade_level`, so Nursery 1–3 can share
+ * one design while the rest of the school uses another. A class with no
+ * assignment (or a school that never assigned any) keeps the built-in card.
+ *
+ * Read-only and tolerant: a failed lookup returns null rather than breaking a
+ * report card that could otherwise be printed.
+ */
+export async function resolveReportCardDesign(
+  db: SupabaseClient | undefined,
+  args: { schoolId: string; classId: string | null | undefined; gradeLevel?: string | null },
+): Promise<ReportCardDesign | null> {
+  const supabase = db ?? getServiceClient();
+
+  let gradeLevel = args.gradeLevel?.trim() || null;
+  if (!gradeLevel && args.classId) {
+    const { data: cls } = await supabase
+      .from("classes")
+      .select("grade_level")
+      .eq("id", args.classId)
+      .eq("school_id", args.schoolId)
+      .maybeSingle();
+    gradeLevel = (cls?.grade_level as string | null) ?? null;
+  }
+  if (!gradeLevel) return null;
+
+  const { data: assignment, error: assignmentError } = await supabase
+    .from("school_template_assignments")
+    .select("template_id")
+    .eq("school_id", args.schoolId)
+    .eq("grade_level", gradeLevel)
+    .maybeSingle();
+  if (assignmentError || !assignment?.template_id) return null;
+
+  const templateId = assignment.template_id as string;
+  const [{ data: template }, { data: sections }, { data: configs }] = await Promise.all([
+    supabase.from("report_card_templates").select("id, name, colors").eq("id", templateId).maybeSingle(),
+    supabase
+      .from("report_card_template_sections")
+      .select("section_key, label, display_order, is_enabled")
+      .eq("template_id", templateId)
+      .order("display_order"),
+    supabase
+      .from("school_template_configs")
+      .select("section_key, is_enabled, custom_label")
+      .eq("school_id", args.schoolId)
+      .eq("template_id", templateId),
+  ]);
+
+  if (!template) return null;
+
+  const rawColors = (template.colors ?? {}) as Record<string, unknown>;
+  const pick = (key: keyof typeof DEFAULT_REPORT_CARD_COLORS) =>
+    typeof rawColors[key] === "string" && (rawColors[key] as string).trim() !== ""
+      ? (rawColors[key] as string)
+      : DEFAULT_REPORT_CARD_COLORS[key];
+
+  return {
+    template_id: template.id as string,
+    name: (template.name as string) ?? "Report card design",
+    colors: { primary: pick("primary"), accent: pick("accent"), text: pick("text") },
+    sections: mergeDesignSections(
+      (sections ?? []) as Array<{
+        section_key: string;
+        label: string | null;
+        display_order: number | null;
+        is_enabled: boolean | null;
+      }>,
+      (configs ?? []) as Array<{
+        section_key: string;
+        is_enabled: boolean | null;
+        custom_label: string | null;
+      }>,
+    ),
+  };
 }
 
 /** Submission lock check — locked when pending_approval, approved, or published. */
