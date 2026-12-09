@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { getTeacherByProfile, isClassTeacher, getActiveTerm, resolveTemplateRows } from "@/lib/report-card";
+import { getTeacherByProfile, isClassTeacher, getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 
 export async function GET(request: Request) {
   const { authorized, school_id, userId, all_classes } = await verifyTeacher();
@@ -46,6 +46,9 @@ export async function GET(request: Request) {
     resolveTemplateRows(school_id, classId, "class_affective_templates", "affective_templates", "affective_rows"),
   ]);
 
+  // The design assigned to this class's grade level, if any.
+  const design = await resolveReportCardDesign(supabase, { schoolId: school_id, classId });
+
   const termId = activeTerm.id;
 
   // Scores, traits, attendance, comments (in parallel)
@@ -76,6 +79,7 @@ export async function GET(request: Request) {
     submission: submissionRes.data || { status: "draft" },
     school: schoolRes.data || null,
     settings: settingsRes.data || null,
+    design,
     lastAudit: lastAuditRes.data || null,
   });
 }

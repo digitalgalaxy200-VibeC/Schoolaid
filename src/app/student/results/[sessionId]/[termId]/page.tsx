@@ -55,6 +55,7 @@ interface ReportData {
   position: number | null;
   totalStudents: number;
   settings: any;
+  design?: ReportCardData["design"];
   has_results: boolean;
   is_retracted?: boolean;
   retraction_reason?: string | null;
@@ -234,6 +235,7 @@ export default function ReportCardPage() {
     },
     gradingScales: data.grading_scales,
     settings: data.settings,
+    design: data.design ?? null,
     isDraft: false,
   };
 

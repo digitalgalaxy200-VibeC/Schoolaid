@@ -31,6 +31,8 @@ interface Detail {
   submission: { status: string; submitted_at?: string | null; submittedByName?: string | null; return_reason?: string | null; retraction_reason?: string | null; reviewed_by?: string | null };
   settings?: any;
   school?: { name: string; logo_url: string | null; address: string | null; phone?: string; email?: string; motto?: string } | null;
+  /** The design assigned to this class's grade level, resolved by the API. */
+  design?: ReportCardData["design"];
 }
 
 interface TimelineEntry {
@@ -281,6 +283,7 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
       gradingScales: gradingRows,
       isDraft: submission.status !== "published",
       settings: detail.settings,
+      design: detail.design ?? null,
     };
   };
 

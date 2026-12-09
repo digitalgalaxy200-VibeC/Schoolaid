@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card, Badge, Button, ConfirmDialog, toast } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
@@ -154,6 +154,24 @@ export default function TemplateEditorPage() {
   const usedKeys = new Set(sections.map((s) => s.section_key));
   const availableSections = ALL_SECTIONS.filter((s) => !usedKeys.has(s.key));
 
+  // The live preview reflects the sections editor. Empty means "no sections
+  // configured", which keeps the built-in full card rather than an empty one.
+  const previewData = useMemo<ReportCardData>(() => {
+    if (sections.length === 0) return { ...DUMMY_DATA, design: null };
+    return {
+      ...DUMMY_DATA,
+      design: {
+        template_id: id,
+        name: name || "Untitled",
+        colors: { primary: "#2748A9", accent: "#E78C20", text: "#1A1A1A" },
+        sections: sections
+          .slice()
+          .sort((a, b) => a.display_order - b.display_order)
+          .map((s) => ({ key: s.section_key, label: s.label, enabled: s.is_enabled })),
+      },
+    };
+  }, [id, name, sections]);
+
   if (loading) return <p className="text-text-muted text-small py-8 text-center">Loading…</p>;
 
   return (
@@ -254,7 +272,7 @@ export default function TemplateEditorPage() {
                     variant="secondary"
                     onClick={async () => {
                       try {
-                        await openReportCardPdfFromData(DUMMY_DATA);
+                        await openReportCardPdfFromData(previewData);
                       } catch (error) {
                         toast.error(
                           error instanceof Error ? error.message : "Could not open the PDF",
@@ -268,7 +286,7 @@ export default function TemplateEditorPage() {
               </div>
               <div className="bg-gray-100 overflow-auto" style={{ maxHeight: "65vh" }}>
                 <div style={{ transform: "scale(0.42)", transformOrigin: "top left", width: "238%", height: "238%" }}>
-                  <ReportCardUI data={DUMMY_DATA} />
+                  <ReportCardUI data={previewData} />
                 </div>
               </div>
             </Card>

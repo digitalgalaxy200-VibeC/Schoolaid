@@ -1,3 +1,25 @@
+export interface ReportCardDesignSection {
+  key: string;
+  label: string;
+  enabled: boolean;
+}
+
+/**
+ * The design a school assigned to a class's grade level, resolved at render
+ * time. Optional: a card with no assignment renders exactly as it always has.
+ */
+export interface ReportCardDesign {
+  template_id: string;
+  name: string;
+  colors: {
+    primary: string;
+    accent: string;
+    text: string;
+  };
+  /** Ordered sections; a non-empty list is authoritative (missing = hidden). */
+  sections: ReportCardDesignSection[];
+}
+
 export interface ReportCardData {
   school: {
     name: string;
@@ -58,6 +80,8 @@ export interface ReportCardData {
     remark: string | null;
   }>;
   isDraft?: boolean;
+  /** The design assigned to this student's grade level, when there is one. */
+  design?: ReportCardDesign | null;
   settings?: {
     show_position: boolean;
     show_average: boolean;
