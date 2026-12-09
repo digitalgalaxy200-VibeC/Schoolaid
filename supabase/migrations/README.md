@@ -294,3 +294,34 @@ call.
 
 The 58 single-attempt assessments in this school stay on `latest`; the rule cannot
 matter when only one sit is possible.
+
+---
+
+## `088` — developmental report card (2026-12-08)
+
+| `#` | What it does | State |
+| --- | --- | --- |
+| `088` | Six new tables for a second report-card format: school-owned templates, categories, statements, rating options, per-class assignment, and per-student ratings. Adds a trigger that refuses a 13th active statement | ✅ staging · ✅ production |
+
+A developmental card is a tick sheet, not marks: a teacher picks one of four ratings
+per statement, and the card prints categories, statements and a column of ticks.
+It exists for classes that have no subjects to score.
+
+**Nothing existing is altered.** The academic card, `ReportCardUI` and the report
+cards already published are untouched; a class with no assignment keeps printing
+the academic card.
+
+**School-owned, class-assigned.** Every table carries `school_id` and every policy
+is scoped to the caller's school. One template can be assigned to many classes,
+and one class has at most one assignment — so Playgroup, Nursery 1 and Nursery 2
+can share one template without duplicating it.
+
+**The 12-row rule.** One A4 page, always — the card shows at most 12 statements.
+The cap is enforced by a trigger as well as in the API, so a thirteenth cannot be
+written even if a client skips validation. Removed statements and rating options
+are deactivated, never deleted, because a recorded rating points at them.
+
+**Not yet wired:** printing the developmental card. The A4 component exists
+(`components/developmental/DevelopmentalCard.tsx`) but no route assembles its
+attendance, remarks and vacation dates yet, and publishing does not snapshot the
+ratings into the report-card history. Both are the next step.

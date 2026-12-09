@@ -1,0 +1,445 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Button, Card, toast } from "@/components/ui";
+import { MAX_STATEMENTS, DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
+
+/**
+ * Developmental report card configuration.
+ *
+ * Two jobs on one screen, because they are one decision: define the template, then
+ * say which classes use it. A template is owned by this school and may be assigned
+ * to many classes; a class with no template keeps the academic card.
+ *
+ * The twelve-statement limit is shown as a live counter ("9 of 12") rather than a
+ * validation error, so an administrator sees the wall before walking into it.
+ */
+
+type ApiTemplate = {
+  id: string;
+  name: string;
+  description: string | null;
+  is_active: boolean;
+  category_count: number;
+  statement_count: number;
+};
+
+type DraftStatement = { id?: string; text: string; is_active: boolean };
+type DraftCategory = { id?: string; name: string; statements: DraftStatement[] };
+
+type Draft = {
+  id?: string;
+  name: string;
+  description: string;
+  is_active: boolean;
+  ratings: { id?: string; label: string }[];
+  categories: DraftCategory[];
+};
+
+const emptyDraft = (): Draft => ({
+  name: "",
+  description: "",
+  is_active: true,
+  ratings: DEFAULT_RATING_LABELS.map((label) => ({ label })),
+  categories: [{ name: "", statements: [{ text: "", is_active: true }] }],
+});
+
+const countActive = (draft: Draft) =>
+  draft.categories.reduce((total, c) => total + c.statements.filter((s) => s.is_active).length, 0);
+
+export default function DevelopmentalTemplatesPage() {
+  const [templates, setTemplates] = useState<ApiTemplate[]>([]);
+  const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
+  const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(true);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [templatesRes, assignmentsRes] = await Promise.all([
+        fetch("/api/school-admin/developmental/templates"),
+        fetch("/api/school-admin/developmental/assignments"),
+      ]);
+      const templatesBody = await templatesRes.json().catch(() => ({}));
+      const assignmentsBody = await assignmentsRes.json().catch(() => ({}));
+      setTemplates(templatesBody.templates ?? []);
+      setClasses(assignmentsBody.classes ?? []);
+      const map: Record<string, string> = {};
+      for (const row of assignmentsBody.assignments ?? []) map[row.class_id] = row.template_id;
+      setAssignments(map);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openTemplate = async (id: string) => {
+    setError(null);
+    const res = await fetch(`/api/school-admin/developmental/templates/${id}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.template) {
+      toast.error(body.error || "Could not open that template");
+      return;
+    }
+    const template = body.template as {
+      id: string;
+      name: string;
+      description: string | null;
+      is_active: boolean;
+      ratings: { id: string; label: string; is_active: boolean }[];
+      categories: {
+        id: string;
+        name: string;
+        is_active: boolean;
+        statements: { id: string; text: string; is_active: boolean }[];
+      }[];
+    };
+    setDraft({
+      id: template.id,
+      name: template.name,
+      description: template.description ?? "",
+      is_active: template.is_active,
+      ratings: template.ratings
+        .filter((r) => r.is_active !== false)
+        .map((r) => ({ id: r.id, label: r.label })),
+      categories: template.categories
+        .filter((c) => c.is_active !== false)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          statements: c.statements
+            .filter((s) => s.is_active !== false)
+            .map((s) => ({ id: s.id, text: s.text, is_active: true })),
+        })),
+    });
+  };
+
+  const activeCount = useMemo(() => (draft ? countActive(draft) : 0), [draft]);
+
+  const mutate = (fn: (d: Draft) => Draft) => setDraft((d) => (d ? fn(d) : d));
+
+  const save = async () => {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const payload = {
+        name: draft.name,
+        description: draft.description,
+        is_active: draft.is_active,
+        ratings: draft.ratings.map((r) => ({ id: r.id, label: r.label })),
+        categories: draft.categories.map((c) => ({
+          id: c.id,
+          name: c.name,
+          is_active: true,
+          statements: c.statements.map((s) => ({
+            id: s.id,
+            text: s.text,
+            is_active: s.is_active,
+          })),
+        })),
+      };
+      const res = await fetch(
+        draft.id
+          ? `/api/school-admin/developmental/templates/${draft.id}`
+          : "/api/school-admin/developmental/templates",
+        {
+          method: draft.id ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(body.error || "Could not save the template");
+        return;
+      }
+      toast.success(draft.id ? "Template saved" : "Template created");
+      setDraft(null);
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const assign = async (classId: string, templateId: string) => {
+    const res = await fetch("/api/school-admin/developmental/assignments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ class_id: classId, template_id: templateId || null }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(body.error || "Could not assign");
+      return;
+    }
+    toast.success(templateId ? "Assigned" : "Class back on the academic card");
+    await load();
+  };
+
+  return (
+    <div className="p-4 tablet:p-8 space-y-6">
+      <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
+        <div>
+          <Link href="/school-admin/report-cards" className="text-caption text-primary hover:underline">
+            ← Report cards
+          </Link>
+          <h1 className="text-h1 font-bold text-text-primary mt-1">Developmental report card</h1>
+          <p className="text-body text-text-secondary mt-1">
+            For classes assessed by observation instead of subjects and scores. One A4 page, up to{" "}
+            {MAX_STATEMENTS} statements.
+          </p>
+        </div>
+        <Button onClick={() => setDraft(emptyDraft())} className="w-full tablet:w-auto">
+          New template
+        </Button>
+      </div>
+
+      {draft && (
+        <Card variant="default" className="space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-h3 font-semibold">
+              {draft.id ? "Edit template" : "New template"}
+            </h2>
+            <span
+              className={`text-caption font-semibold ${
+                activeCount > MAX_STATEMENTS ? "text-error" : "text-text-secondary"
+              }`}
+            >
+              {activeCount} of {MAX_STATEMENTS} statements
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
+            <label className="text-small font-medium text-text-secondary">
+              Name
+              <input
+                value={draft.name}
+                onChange={(e) => mutate((d) => ({ ...d, name: e.target.value }))}
+                placeholder="Early Years Developmental Assessment"
+                className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface"
+              />
+            </label>
+            <label className="text-small font-medium text-text-secondary">
+              Description
+              <input
+                value={draft.description}
+                onChange={(e) => mutate((d) => ({ ...d, description: e.target.value }))}
+                placeholder="Used for Playgroup to Nursery 2"
+                className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface"
+              />
+            </label>
+          </div>
+
+          <div>
+            <p className="text-small font-semibold text-text-primary mb-2">Rating columns</p>
+            <div className="grid grid-cols-2 tablet:grid-cols-4 gap-2">
+              {draft.ratings.map((rating, index) => (
+                <input
+                  key={rating.id ?? `new-${index}`}
+                  value={rating.label}
+                  onChange={(e) =>
+                    mutate((d) => ({
+                      ...d,
+                      ratings: d.ratings.map((r, i) =>
+                        i === index ? { ...r, label: e.target.value } : r,
+                      ),
+                    }))
+                  }
+                  className="px-3 h-11 border border-border rounded-lg bg-surface text-small"
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            {draft.categories.map((category, categoryIndex) => (
+              <div key={category.id ?? `cat-${categoryIndex}`} className="rounded-lg border border-border p-3 space-y-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    value={category.name}
+                    onChange={(e) =>
+                      mutate((d) => ({
+                        ...d,
+                        categories: d.categories.map((c, i) =>
+                          i === categoryIndex ? { ...c, name: e.target.value } : c,
+                        ),
+                      }))
+                    }
+                    placeholder="Category — e.g. Mathematical Skills"
+                    className="flex-1 px-3 h-11 border border-border rounded-lg bg-surface text-small font-medium"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      mutate((d) => ({
+                        ...d,
+                        categories: d.categories.filter((_, i) => i !== categoryIndex),
+                      }))
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+
+                {category.statements.map((statement, statementIndex) => (
+                  <div key={statement.id ?? `st-${statementIndex}`} className="flex items-center gap-2 pl-2">
+                    <input
+                      value={statement.text}
+                      onChange={(e) =>
+                        mutate((d) => ({
+                          ...d,
+                          categories: d.categories.map((c, i) =>
+                            i === categoryIndex
+                              ? {
+                                  ...c,
+                                  statements: c.statements.map((s, j) =>
+                                    j === statementIndex ? { ...s, text: e.target.value } : s,
+                                  ),
+                                }
+                              : c,
+                          ),
+                        }))
+                      }
+                      placeholder="Statement — e.g. Can count up to five"
+                      className="flex-1 px-3 h-10 border border-border rounded-lg bg-surface text-small"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        mutate((d) => ({
+                          ...d,
+                          categories: d.categories.map((c, i) =>
+                            i === categoryIndex
+                              ? { ...c, statements: c.statements.filter((_, j) => j !== statementIndex) }
+                              : c,
+                          ),
+                        }))
+                      }
+                    >
+                      ✕
+                    </Button>
+                  </div>
+                ))}
+
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={countActive(draft) >= MAX_STATEMENTS}
+                  onClick={() =>
+                    mutate((d) => ({
+                      ...d,
+                      categories: d.categories.map((c, i) =>
+                        i === categoryIndex
+                          ? { ...c, statements: [...c.statements, { text: "", is_active: true }] }
+                          : c,
+                      ),
+                    }))
+                  }
+                >
+                  + Statement
+                </Button>
+              </div>
+            ))}
+
+            <Button
+              variant="secondary"
+              onClick={() =>
+                mutate((d) => ({
+                  ...d,
+                  categories: [...d.categories, { name: "", statements: [{ text: "", is_active: true }] }],
+                }))
+              }
+            >
+              + Category
+            </Button>
+          </div>
+
+          {error && (
+            <div className="rounded-lg border border-error bg-error-bg px-4 py-3 text-small text-error">
+              {error}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-2 tablet:flex-row tablet:justify-end">
+            <Button variant="ghost" onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void save()}
+              loading={saving}
+              disabled={activeCount > MAX_STATEMENTS || activeCount === 0}
+            >
+              Save template
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <Card variant="default" className="space-y-3">
+        <h2 className="text-h3 font-semibold">Templates</h2>
+        {loading ? (
+          <p className="text-small text-text-secondary">Loading…</p>
+        ) : templates.length === 0 ? (
+          <p className="text-small text-text-secondary">
+            No templates yet. Create one to give a class a developmental report card.
+          </p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {templates.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="min-w-0">
+                  <p className="text-body font-semibold text-text-primary">{t.name}</p>
+                  <p className="text-caption text-text-muted">
+                    {t.category_count} categories · {t.statement_count} statements
+                    {t.is_active ? "" : " · inactive"}
+                  </p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => void openTemplate(t.id)}>
+                  Edit
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+
+      <Card variant="default" className="space-y-3">
+        <h2 className="text-h3 font-semibold">Which classes use it</h2>
+        <p className="text-small text-text-secondary">
+          A class with nothing selected prints the standard academic card.
+        </p>
+        <ul className="divide-y divide-border">
+          {classes.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <span className="text-body text-text-primary">{c.name}</span>
+              <select
+                value={assignments[c.id] ?? ""}
+                onChange={(e) => void assign(c.id, e.target.value)}
+                className="px-3 h-11 border border-border rounded-lg bg-surface text-small"
+              >
+                <option value="">Standard academic card</option>
+                {templates
+                  .filter((t) => t.is_active)
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+              </select>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
+  );
+}
