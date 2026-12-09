@@ -2,14 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, Badge, Button } from "@/components/ui";
+import { Card, Badge, Button, Modal, ConfirmDialog, toast } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
 import {
   DevelopmentalCard,
   type DevelopmentalCardData,
 } from "@/components/developmental/DevelopmentalCard";
 import { ReportCardData } from "@/lib/types/report-card";
-import { DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
+import { DEFAULT_RATING_LABELS, MAX_RATING_OPTIONS } from "@/lib/developmental/types";
 
 const DUMMY_DATA: ReportCardData = {
   school: { name: "Sample Academy", logo_url: null, address: "123 Learning Lane, Lagos", phone: "+234 800 000 0000", email: "info@sample.edu", motto: "Excellence in Learning" },
@@ -94,6 +94,19 @@ export default function TemplateLibraryPage() {
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
 
+  const [editDesign, setEditDesign] = useState<PlatformDesign | null>(null);
+  const [editForm, setEditForm] = useState({
+    name: "",
+    description: "",
+    ratings: [] as string[],
+  });
+  const [savingDesign, setSavingDesign] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<
+    { kind: "academic" | "developmental"; id: string; name: string } | null
+  >(null);
+  const [deleting, setDeleting] = useState(false);
+
   const load = () => {
     setLoading(true);
     Promise.all([
@@ -112,6 +125,59 @@ export default function TemplateLibraryPage() {
   };
 
   useEffect(() => { load(); }, []);
+
+  const openEditDesign = (design: PlatformDesign) => {
+    setEditDesign(design);
+    setEditForm({
+      name: design.name,
+      description: design.description ?? "",
+      ratings: design.ratings.length ? [...design.ratings] : [...DEFAULT_RATING_LABELS],
+    });
+  };
+
+  const saveDesign = async () => {
+    if (!editDesign) return;
+    setSavingDesign(true);
+    try {
+      const res = await fetch(`/api/super-admin/developmental/designs/${editDesign.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not save the design");
+        return;
+      }
+      toast.success("Design updated");
+      setEditDesign(null);
+      load();
+    } finally {
+      setSavingDesign(false);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const url =
+        deleteTarget.kind === "academic"
+          ? `/api/super-admin/templates/${deleteTarget.id}`
+          : `/api/super-admin/developmental/designs/${deleteTarget.id}`;
+      const res = await fetch(url, { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not delete the design");
+        return;
+      }
+      toast.success("Deleted. It is removed for good after 60 days.");
+      setDeleteTarget(null);
+      load();
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const createTemplate = async () => {
     setCreating(true);
@@ -195,6 +261,22 @@ export default function TemplateLibraryPage() {
                       </span>
                     ))}
                   </div>
+
+                  <div className="flex items-center justify-end gap-2 mt-3">
+                    <Button variant="ghost" size="sm" onClick={() => openEditDesign(d)}>
+                      Edit Design
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-error"
+                      onClick={() =>
+                        setDeleteTarget({ kind: "developmental", id: d.id, name: d.name })
+                      }
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               </Card>
             ))}
@@ -239,15 +321,129 @@ export default function TemplateLibraryPage() {
                     <span>v{t.version}</span>
                     <span>{t.sections?.[0]?.count ?? 0} sections</span>
                   </div>
-                  <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/super-admin/templates/${t.id}`); }}>
-                    Edit Design
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/super-admin/templates/${t.id}`); }}>
+                      Edit Design
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-error"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDeleteTarget({ kind: "academic", id: t.id, name: t.name });
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
                 </div>
               </div>
             </Card>
           ))}
         </div>
       )}
+
+      <Modal
+        isOpen={!!editDesign}
+        onClose={() => setEditDesign(null)}
+        title="Edit developmental design"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setEditDesign(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void saveDesign()}
+              loading={savingDesign}
+              disabled={!editForm.name.trim()}
+            >
+              Save design
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <label className="block text-small font-medium text-text-secondary">
+            Name
+            <input
+              value={editForm.name}
+              onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+              className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface"
+            />
+          </label>
+
+          <label className="block text-small font-medium text-text-secondary">
+            Description
+            <input
+              value={editForm.description}
+              onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+              className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface"
+            />
+          </label>
+
+          <div className="space-y-2">
+            <p className="text-small font-semibold text-text-primary">Rating columns</p>
+            <div className="grid grid-cols-2 gap-2">
+              {editForm.ratings.map((label, index) => (
+                <input
+                  key={index}
+                  value={label}
+                  onChange={(e) =>
+                    setEditForm((f) => ({
+                      ...f,
+                      ratings: f.ratings.map((r, i) => (i === index ? e.target.value : r)),
+                    }))
+                  }
+                  className="px-3 h-11 border border-border rounded-lg bg-surface text-small"
+                />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={editForm.ratings.length >= MAX_RATING_OPTIONS}
+                onClick={() =>
+                  setEditForm((f) => ({ ...f, ratings: [...f.ratings, ""] }))
+                }
+              >
+                + Column
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={editForm.ratings.length <= 2}
+                onClick={() =>
+                  setEditForm((f) => ({ ...f, ratings: f.ratings.slice(0, -1) }))
+                }
+              >
+                Remove last
+              </Button>
+            </div>
+          </div>
+
+          <p className="text-caption text-text-muted">
+            Categories and statements are written by each school after it adds this
+            design, so they are not edited here.
+          </p>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete design?"
+        message={
+          deleteTarget
+            ? `"${deleteTarget.name}" will leave the library now and be permanently deleted after 60 days.`
+            : ""
+        }
+        confirmLabel="Delete"
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+      />
     </div>
   );
 }

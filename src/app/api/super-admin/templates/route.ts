@@ -7,9 +7,14 @@ export async function GET(request: Request) {
   if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const supabase = getServiceClient();
+
+  // Remove designs whose 60-day soft delete has expired.
+  await supabase.rpc("purge_soft_deleted_designs");
+
   const { data, error } = await supabase
     .from("report_card_templates")
     .select("*, sections:report_card_template_sections(count)")
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });

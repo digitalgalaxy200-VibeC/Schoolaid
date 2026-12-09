@@ -517,10 +517,15 @@ export async function saveRatings(
  * categories and statements belong to whichever school adopts it.
  */
 export async function listPlatformTemplates(db: SupabaseClient) {
+  // Lazy 60-day purge: a deleted design disappears for good the next time the
+  // library is opened after its 60 days are up.
+  await db.rpc("purge_soft_deleted_designs");
+
   const { data: templates } = await db
     .from("developmental_templates")
     .select("id, name, description, is_active")
     .eq("is_platform", true)
+    .is("deleted_at", null)
     .order("name");
 
   if (!templates?.length) return [];
@@ -558,6 +563,7 @@ export async function adoptPlatformTemplate(
     .select("id, name, description")
     .eq("id", platformTemplateId)
     .eq("is_platform", true)
+    .is("deleted_at", null)
     .maybeSingle();
 
   if (!source) return { ok: false, error: "That design is not in the library." };
@@ -650,6 +656,85 @@ export async function createPlatformTemplate(
   }
 
   return { ok: true, value: { id: created.id as string } };
+}
+
+/** Edits a platform design's name, description and rating columns. */
+export async function updatePlatformTemplate(
+  db: SupabaseClient,
+  id: string,
+  input: { name: string; description?: string | null; ratings?: string[] },
+): Promise<Saved<{ id: string }>> {
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Give the design a name." };
+
+  const { data: existing } = await db
+    .from("developmental_templates")
+    .select("id")
+    .eq("id", id)
+    .eq("is_platform", true)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!existing) return { ok: false, error: "That design is not in the library." };
+
+  const { error } = await db
+    .from("developmental_templates")
+    .update({
+      name,
+      description: input.description?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  if (input.ratings) {
+    const labels = input.ratings.map((label) => label.trim()).filter(Boolean);
+    if (labels.length < 2) {
+      return { ok: false, error: "Keep at least two rating columns." };
+    }
+
+    // Platform rating options hold no recorded ratings (schools rate against
+    // their own copied options), so replacing them is safe.
+    await db.from("developmental_rating_options").delete().eq("template_id", id);
+    const { error: optionError } = await db.from("developmental_rating_options").insert(
+      labels.map((label, index) => ({
+        school_id: null,
+        template_id: id,
+        label,
+        display_order: index,
+        is_active: true,
+      })),
+    );
+    if (optionError) return { ok: false, error: optionError.message };
+  }
+
+  return { ok: true, value: { id } };
+}
+
+/**
+ * Soft-deletes a platform design. The row stays hidden but recoverable for 60
+ * days, then `purge_soft_deleted_designs()` removes it for good.
+ */
+export async function deletePlatformTemplate(
+  db: SupabaseClient,
+  id: string,
+): Promise<Saved<{ id: string; deleted_at: string }>> {
+  const now = new Date().toISOString();
+  const { data: existing } = await db
+    .from("developmental_templates")
+    .select("id")
+    .eq("id", id)
+    .eq("is_platform", true)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!existing) return { ok: false, error: "That design is not in the library." };
+
+  const { error } = await db
+    .from("developmental_templates")
+    .update({ deleted_at: now, is_active: false, updated_at: now })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  return { ok: true, value: { id, deleted_at: now } };
 }
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   const supabase = getServiceClient();
   const { data: template, error } = await supabase
-    .from("report_card_templates").select("*").eq("id", id).single();
+    .from("report_card_templates")
+    .select("*")
+    .eq("id", id)
+    .is("deleted_at", null)
+    .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
 
   const { data: sections } = await supabase
@@ -63,9 +67,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
+  // Soft delete: the design leaves the library now and is purged for good once
+  // 60 days have passed (see migration 091).
+  const deleted_at = new Date().toISOString();
   const supabase = getServiceClient();
-  await supabase.from("report_card_templates")
-    .update({ status: "archived", updated_at: new Date().toISOString() }).eq("id", id);
+  const { error } = await supabase
+    .from("report_card_templates")
+    .update({ deleted_at, status: "archived", updated_at: deleted_at })
+    .eq("id", id)
+    .is("deleted_at", null);
 
-  return NextResponse.json({ success: true });
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ success: true, deleted_at });
 }
