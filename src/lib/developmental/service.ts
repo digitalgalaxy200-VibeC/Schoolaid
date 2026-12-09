@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { DEFAULT_RATING_LABELS, buildCardRows, visibleCategories } from "./types";
 import type { TemplateInput } from "./validate";
+import { listResolvedReportCardPolicies, resolveReportCardPolicy } from "@/lib/report-card-policy";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -410,14 +411,8 @@ export async function templateIdForClass(
   schoolId: string,
   classId: string,
 ): Promise<string | null> {
-  const { data } = await db
-    .from("class_report_card_templates")
-    .select("template_id, session_id")
-    .eq("school_id", schoolId)
-    .eq("class_id", classId)
-    .is("session_id", null)
-    .maybeSingle();
-  return (data?.template_id as string | null) ?? null;
+  const policy = await resolveReportCardPolicy(db, { schoolId, classId });
+  return policy.format === "developmental" ? policy.developmentalTemplateId : null;
 }
 
 export async function listClassAssignments(
@@ -1022,7 +1017,10 @@ export async function listDevelopmentalPublishing(
     .eq("is_active", true)
     .maybeSingle();
 
-  const assignments = await listClassAssignments(db, schoolId);
+  const resolvedPolicies = await listResolvedReportCardPolicies(db, schoolId);
+  const assignments = resolvedPolicies
+    .filter((r) => r.format === "developmental" && r.developmentalTemplateId)
+    .map((r) => ({ class_id: r.classId, template_id: r.developmentalTemplateId! }));
   if (assignments.length === 0) return { term: term ?? null, classes: [] };
 
   const classIds = assignments.map((a) => a.class_id);
