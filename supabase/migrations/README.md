@@ -269,3 +269,28 @@ Under `best`, the highest score wins and a retake cannot lower a mark.
 `SET DEFAULT` only, so it is idempotent and safe to apply before or after the code.
 Moving papers that already exist is a per-school decision: the SQL is written out
 at the end of the file, commented, rather than applied here.
+
+---
+
+## `087` — one school's retake assessments moved to `best` (2026-12-08)
+
+| `#` | What it does | State |
+| --- | --- | --- |
+| `087` | Sets `official_attempt_rule = 'best'` on **Creamsville's** assessments where `max_attempts > 1`. 18 assessments; no attempt, result, score or report card is touched | ✅ staging (no-op) · ✅ production (18 assessments) |
+
+`086` changed the default for *new* assessments. This school already had 18 that
+allow retakes, all created under `latest` — the rule that let a 48 be replaced by
+a 9 from a second sit started a minute after the first was submitted, and published
+that 9.
+
+The school is matched **by name**, because staging and production hold different
+ids for it; matching nothing on staging is the correct outcome. Idempotent: a
+second run updates zero rows.
+
+It does not re-decide an official attempt that is already flagged — promotion runs
+when an attempt is marked or a result published, so the new rule applies on the next
+of those. Re-publishing a paper applies it to existing scores, which is the school's
+call.
+
+The 58 single-attempt assessments in this school stay on `latest`; the rule cannot
+matter when only one sit is possible.
