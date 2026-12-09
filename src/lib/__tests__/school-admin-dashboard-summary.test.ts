@@ -24,7 +24,7 @@ function score(
   return {
     student_id: studentId,
     subject_id: subjectId,
-    assessment_component_id: componentId,
+    component_id: componentId,
   };
 }
 

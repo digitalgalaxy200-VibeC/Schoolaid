@@ -11,7 +11,8 @@ import type { TermProgress } from "./term";
 export type ScoreRow = {
   student_id: string;
   subject_id: string | null;
-  assessment_component_id: string | null;
+  /** `student_scores.component_id` — the component row the mark belongs to. */
+  component_id: string | null;
 };
 
 export type ReadinessInput = {
@@ -70,18 +71,18 @@ export function computeReadiness(
 
   const enteredByClass = new Map<string, Set<string>>();
   for (const score of scores) {
-    if (!score.subject_id || !score.assessment_component_id) continue;
+    if (!score.subject_id || !score.component_id) continue;
     const lookup = byStudent.get(score.student_id);
     if (!lookup) continue;
     if (!lookup.subjects.has(score.subject_id)) continue;
-    if (!lookup.components.has(score.assessment_component_id)) continue;
+    if (!lookup.components.has(score.component_id)) continue;
 
     let entered = enteredByClass.get(lookup.classId);
     if (!entered) {
       entered = new Set<string>();
       enteredByClass.set(lookup.classId, entered);
     }
-    entered.add(`${score.student_id}:${score.subject_id}:${score.assessment_component_id}`);
+    entered.add(`${score.student_id}:${score.subject_id}:${score.component_id}`);
   }
 
   return classes
