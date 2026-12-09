@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { listClassAssignments, listTemplates } from "@/lib/developmental/service";
+import { listTemplates } from "@/lib/developmental/service";
+import { listResolvedReportCardPolicies } from "@/lib/report-card-policy";
 
 /**
  * GET /api/teacher/developmental — the classes this teacher may assess.
@@ -29,7 +30,10 @@ export async function GET() {
     return NextResponse.json({ classes: [] });
   }
 
-  const assignments = await listClassAssignments(supabase, school_id);
+  const resolvedPolicies = await listResolvedReportCardPolicies(supabase, school_id);
+  const assignments = resolvedPolicies
+    .filter((r) => r.format === "developmental" && r.developmentalTemplateId)
+    .map((r) => ({ class_id: r.classId, template_id: r.developmentalTemplateId! }));
   if (assignments.length === 0) return NextResponse.json({ classes: [], templates: [] });
 
   const templateByClass = new Map(assignments.map((a) => [a.class_id, a.template_id]));

@@ -51,6 +51,14 @@ type PublishingState = {
   classes: PublishingRow[];
 };
 
+type ResolvedClassRow = {
+  classId: string;
+  academicLevelName: string | null;
+  gradeLevel: string | null;
+  format: "academic" | "developmental";
+  source: string;
+};
+
 type Draft = {
   id?: string;
   name: string;
@@ -77,6 +85,7 @@ export default function DevelopmentalTemplatesPage() {
   const [publishing, setPublishing] = useState<PublishingState | null>(null);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [resolved, setResolved] = useState<Record<string, ResolvedClassRow>>({});
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -108,6 +117,10 @@ export default function DevelopmentalTemplatesPage() {
       const map: Record<string, string> = {};
       for (const row of assignmentsBody.assignments ?? []) map[row.class_id] = row.template_id;
       setAssignments(map);
+
+      const resolvedMap: Record<string, ResolvedClassRow> = {};
+      for (const row of assignmentsBody.resolved ?? []) resolvedMap[row.classId] = row;
+      setResolved(resolvedMap);
     } finally {
       setLoading(false);
     }
@@ -261,8 +274,33 @@ export default function DevelopmentalTemplatesPage() {
       toast.error(body.error || "Could not assign");
       return;
     }
-    toast.success(templateId ? "Assigned" : "Class back on the academic card");
+    toast.success(
+      templateId ? "Assigned" : "Class assignment cleared — using the section/default design",
+    );
     await load();
+  };
+
+  const describeResolved = (row: ResolvedClassRow | undefined): string | null => {
+    if (!row) return null;
+    if (row.format === "developmental") {
+      if (row.source === "section" && row.academicLevelName) {
+        return `Developmental · inherited from ${row.academicLevelName}`;
+      }
+      if (row.source === "class" || row.source === "legacy_developmental") {
+        return "Developmental · explicit class assignment";
+      }
+      return "Developmental";
+    }
+    if (row.source === "section" && row.academicLevelName) {
+      return `Academic · inherited from ${row.academicLevelName}`;
+    }
+    if (row.source === "school") return "Academic · school default";
+    if (row.source === "legacy_academic") {
+      return row.gradeLevel
+        ? `Academic · ${row.gradeLevel} (grade level)`
+        : "Academic · grade level default";
+    }
+    return "Standard academic card";
   };
 
   return (
@@ -527,18 +565,30 @@ export default function DevelopmentalTemplatesPage() {
       <Card variant="default" className="space-y-3">
         <h2 className="text-h3 font-semibold">Which classes use it</h2>
         <p className="text-small text-text-secondary">
-          A class with nothing selected prints the standard academic card.
+          A class with nothing selected uses its section&apos;s design, or the standard academic
+          card. Section designs are set under{" "}
+          <Link href="/school-admin/report-cards/designs" className="text-primary hover:underline">
+            Report card designs
+          </Link>
+          .
         </p>
         <ul className="divide-y divide-border">
           {classes.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <span className="text-body text-text-primary">{c.name}</span>
+              <div className="min-w-0">
+                <span className="block text-body text-text-primary">{c.name}</span>
+                {describeResolved(resolved[c.id]) && (
+                  <span className="block text-caption text-text-muted">
+                    {describeResolved(resolved[c.id])}
+                  </span>
+                )}
+              </div>
               <select
                 value={assignments[c.id] ?? ""}
                 onChange={(e) => void assign(c.id, e.target.value)}
                 className="px-3 h-11 border border-border rounded-lg bg-surface text-small"
               >
-                <option value="">Standard academic card</option>
+                <option value="">Use section / academic default</option>
                 {templates
                   .filter((t) => t.is_active)
                   .map((t) => (

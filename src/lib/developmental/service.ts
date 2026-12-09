@@ -9,6 +9,7 @@ import type {
 } from "./types";
 import { DEFAULT_RATING_LABELS, buildCardRows, visibleCategories } from "./types";
 import type { TemplateInput } from "./validate";
+import { listResolvedReportCardPolicies, resolveReportCardPolicy } from "@/lib/report-card-policy";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -410,14 +411,8 @@ export async function templateIdForClass(
   schoolId: string,
   classId: string,
 ): Promise<string | null> {
-  const { data } = await db
-    .from("class_report_card_templates")
-    .select("template_id, session_id")
-    .eq("school_id", schoolId)
-    .eq("class_id", classId)
-    .is("session_id", null)
-    .maybeSingle();
-  return (data?.template_id as string | null) ?? null;
+  const policy = await resolveReportCardPolicy(db, { schoolId, classId });
+  return policy.format === "developmental" ? policy.developmentalTemplateId : null;
 }
 
 export async function listClassAssignments(
@@ -517,10 +512,15 @@ export async function saveRatings(
  * categories and statements belong to whichever school adopts it.
  */
 export async function listPlatformTemplates(db: SupabaseClient) {
+  // Lazy 60-day purge: a deleted design disappears for good the next time the
+  // library is opened after its 60 days are up.
+  await db.rpc("purge_soft_deleted_designs");
+
   const { data: templates } = await db
     .from("developmental_templates")
     .select("id, name, description, is_active")
     .eq("is_platform", true)
+    .is("deleted_at", null)
     .order("name");
 
   if (!templates?.length) return [];
@@ -558,6 +558,7 @@ export async function adoptPlatformTemplate(
     .select("id, name, description")
     .eq("id", platformTemplateId)
     .eq("is_platform", true)
+    .is("deleted_at", null)
     .maybeSingle();
 
   if (!source) return { ok: false, error: "That design is not in the library." };
@@ -650,6 +651,85 @@ export async function createPlatformTemplate(
   }
 
   return { ok: true, value: { id: created.id as string } };
+}
+
+/** Edits a platform design's name, description and rating columns. */
+export async function updatePlatformTemplate(
+  db: SupabaseClient,
+  id: string,
+  input: { name: string; description?: string | null; ratings?: string[] },
+): Promise<Saved<{ id: string }>> {
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Give the design a name." };
+
+  const { data: existing } = await db
+    .from("developmental_templates")
+    .select("id")
+    .eq("id", id)
+    .eq("is_platform", true)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!existing) return { ok: false, error: "That design is not in the library." };
+
+  const { error } = await db
+    .from("developmental_templates")
+    .update({
+      name,
+      description: input.description?.trim() || null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  if (input.ratings) {
+    const labels = input.ratings.map((label) => label.trim()).filter(Boolean);
+    if (labels.length < 2) {
+      return { ok: false, error: "Keep at least two rating columns." };
+    }
+
+    // Platform rating options hold no recorded ratings (schools rate against
+    // their own copied options), so replacing them is safe.
+    await db.from("developmental_rating_options").delete().eq("template_id", id);
+    const { error: optionError } = await db.from("developmental_rating_options").insert(
+      labels.map((label, index) => ({
+        school_id: null,
+        template_id: id,
+        label,
+        display_order: index,
+        is_active: true,
+      })),
+    );
+    if (optionError) return { ok: false, error: optionError.message };
+  }
+
+  return { ok: true, value: { id } };
+}
+
+/**
+ * Soft-deletes a platform design. The row stays hidden but recoverable for 60
+ * days, then `purge_soft_deleted_designs()` removes it for good.
+ */
+export async function deletePlatformTemplate(
+  db: SupabaseClient,
+  id: string,
+): Promise<Saved<{ id: string; deleted_at: string }>> {
+  const now = new Date().toISOString();
+  const { data: existing } = await db
+    .from("developmental_templates")
+    .select("id")
+    .eq("id", id)
+    .eq("is_platform", true)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!existing) return { ok: false, error: "That design is not in the library." };
+
+  const { error } = await db
+    .from("developmental_templates")
+    .update({ deleted_at: now, is_active: false, updated_at: now })
+    .eq("id", id);
+  if (error) return { ok: false, error: error.message };
+
+  return { ok: true, value: { id, deleted_at: now } };
 }
 
 // ---------------------------------------------------------------------------
@@ -937,7 +1017,10 @@ export async function listDevelopmentalPublishing(
     .eq("is_active", true)
     .maybeSingle();
 
-  const assignments = await listClassAssignments(db, schoolId);
+  const resolvedPolicies = await listResolvedReportCardPolicies(db, schoolId);
+  const assignments = resolvedPolicies
+    .filter((r) => r.format === "developmental" && r.developmentalTemplateId)
+    .map((r) => ({ class_id: r.classId, template_id: r.developmentalTemplateId! }));
   if (assignments.length === 0) return { term: term ?? null, classes: [] };
 
   const classIds = assignments.map((a) => a.class_id);

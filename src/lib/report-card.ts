@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient } from "@/lib/supabase/service";
 import type { ReportCardDesign } from "@/lib/types/report-card";
+import { resolveReportCardPolicy } from "@/lib/report-card-policy";
 
 /** Resolve the teachers.id row for a profile, or null. */
 export async function getTeacherByProfile(userId: string) {
@@ -122,12 +123,11 @@ export function mergeDesignSections(
 }
 
 /**
- * The report-card design assigned to a class's grade level, or null.
+ * The report-card design assigned to a class, or null.
  *
- * WHY GRADE LEVEL, NOT CLASS: the school-admin screen (`school_template_assignments`)
- * assigns a published design per `classes.grade_level`, so Nursery 1–3 can share
- * one design while the rest of the school uses another. A class with no
- * assignment (or a school that never assigned any) keeps the built-in card.
+ * Resolution goes through the school's section/class policy first, then the
+ * legacy grade-level assignment, then the built-in card. A developmental policy
+ * returns null, because this function describes the ACADEMIC card only.
  *
  * Read-only and tolerant: a failed lookup returns null rather than breaking a
  * report card that could otherwise be printed.
@@ -138,27 +138,14 @@ export async function resolveReportCardDesign(
 ): Promise<ReportCardDesign | null> {
   const supabase = db ?? getServiceClient();
 
-  let gradeLevel = args.gradeLevel?.trim() || null;
-  if (!gradeLevel && args.classId) {
-    const { data: cls } = await supabase
-      .from("classes")
-      .select("grade_level")
-      .eq("id", args.classId)
-      .eq("school_id", args.schoolId)
-      .maybeSingle();
-    gradeLevel = (cls?.grade_level as string | null) ?? null;
-  }
-  if (!gradeLevel) return null;
+  const policy = await resolveReportCardPolicy(supabase, {
+    schoolId: args.schoolId,
+    classId: args.classId ?? null,
+    gradeLevel: args.gradeLevel ?? null,
+  });
+  if (policy.format !== "academic" || !policy.academicTemplateId) return null;
 
-  const { data: assignment, error: assignmentError } = await supabase
-    .from("school_template_assignments")
-    .select("template_id")
-    .eq("school_id", args.schoolId)
-    .eq("grade_level", gradeLevel)
-    .maybeSingle();
-  if (assignmentError || !assignment?.template_id) return null;
-
-  const templateId = assignment.template_id as string;
+  const templateId = policy.academicTemplateId;
   const [{ data: template }, { data: sections }, { data: configs }] = await Promise.all([
     supabase.from("report_card_templates").select("id, name, colors").eq("id", templateId).maybeSingle(),
     supabase

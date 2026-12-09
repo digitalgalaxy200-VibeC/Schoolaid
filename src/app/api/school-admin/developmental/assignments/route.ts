@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { assignTemplateToClass, listClassAssignments } from "@/lib/developmental/service";
+import { listResolvedReportCardPolicies } from "@/lib/report-card-policy";
 
 /**
  * GET  /api/school-admin/developmental/assignments — classes, templates, and which
@@ -19,7 +20,7 @@ export async function GET() {
   }
 
   const supabase = getServiceClient();
-  const [{ data: classes }, { data: templates }, assignments] = await Promise.all([
+  const [{ data: classes }, { data: templates }, assignments, resolved] = await Promise.all([
     supabase
       .from("classes")
       .select("id, name, grade_level, is_active")
@@ -32,12 +33,14 @@ export async function GET() {
       .eq("is_active", true)
       .order("name"),
     listClassAssignments(supabase, school_id),
+    listResolvedReportCardPolicies(supabase, school_id),
   ]);
 
   return NextResponse.json({
     classes: classes ?? [],
     templates: templates ?? [],
     assignments,
+    resolved,
   });
 }
 

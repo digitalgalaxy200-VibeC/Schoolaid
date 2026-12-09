@@ -72,12 +72,20 @@ export default function ReportCardReviewPage() {
           <h1 className="text-h2 font-bold">Report Cards</h1>
           <p className="text-small text-text-muted">{activeTerm.session_name} — {activeTerm.name} · Review and approve report cards submitted by Class Teachers.</p>
         </div>
-        <Link
-          href="/school-admin/report-cards/developmental"
-          className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg border border-border bg-surface text-small font-semibold text-primary hover:bg-bg"
-        >
-          Developmental report card
-        </Link>
+        <div className="flex flex-col gap-2 tablet:flex-row">
+          <Link
+            href="/school-admin/report-cards/developmental"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg border border-border bg-surface text-small font-semibold text-primary hover:bg-bg"
+          >
+            Developmental report card
+          </Link>
+          <Link
+            href="/school-admin/report-cards/designs"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-lg border border-border bg-surface text-small font-semibold text-primary hover:bg-bg"
+          >
+            Report card designs
+          </Link>
+        </div>
       </div>
 
       {classes.length === 0 ? (

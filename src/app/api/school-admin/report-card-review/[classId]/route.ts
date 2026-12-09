@@ -175,6 +175,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
     }).eq("school_id", school_id).eq("class_id", classId).eq("term_id", term_id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+    // Freeze the design with the publication, so changing a section's design later
+    // does not rewrite an already-issued card. Best-effort: a database without
+    // migration 092 must still be able to publish.
+    const frozenDesign = await resolveReportCardDesign(supabase, { schoolId: school_id, classId });
+    if (frozenDesign) {
+      await supabase.from("report_card_submissions")
+        .update({ design_snapshot: frozenDesign })
+        .eq("school_id", school_id).eq("class_id", classId).eq("term_id", term_id);
+    }
+
     await supabase.from("report_card_audit_logs").insert({
       school_id, class_id: classId, term_id, user_id: userId, action: "publish",
     });
@@ -231,6 +241,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
       correction_cycle_id: null, ...snapshotPatch,
     }).eq("school_id", school_id).eq("class_id", classId).eq("term_id", term_id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    const frozenDesign = await resolveReportCardDesign(supabase, { schoolId: school_id, classId });
+    if (frozenDesign) {
+      await supabase.from("report_card_submissions")
+        .update({ design_snapshot: frozenDesign })
+        .eq("school_id", school_id).eq("class_id", classId).eq("term_id", term_id);
+    }
 
     await supabase.from("report_card_audit_logs").insert({
       school_id, class_id: classId, term_id, user_id: userId, action: "republish",

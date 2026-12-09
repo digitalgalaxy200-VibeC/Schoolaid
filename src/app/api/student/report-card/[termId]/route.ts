@@ -3,6 +3,7 @@ import { verifyStudent } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { isTermApprovedForStudent, isTermRetractedForStudent, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { readConfigurationSnapshot, resolveCardConfiguration } from "@/lib/report-card-snapshot";
+import type { ReportCardDesign } from "@/lib/types/report-card";
 
 /** One row of a grading key, whether the live table or a publication snapshot supplied it. */
 type GradingScaleRow = {
@@ -134,11 +135,20 @@ export async function GET(
   // itself against the new class's components and grading bands.
   const classId = publishedClassId ?? student.class_id ?? "";
 
-  // The design the school assigned to this class's grade level. Null keeps the
-  // built-in card, so an unassigned school renders exactly as before.
-  const design = classId
-    ? await resolveReportCardDesign(supabase, { schoolId: school_id, classId })
-    : null;
+  // The design the card was published with. A row published before the column
+  // existed (or a database without migration 092) falls back to live resolution,
+  // exactly as it did before this feature.
+  const { data: designRow } = await supabase
+    .from("report_card_submissions")
+    .select("design_snapshot")
+    .eq("school_id", school_id)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+  const frozenDesign = (designRow as { design_snapshot?: unknown } | null)?.design_snapshot ?? null;
+  const design =
+    (frozenDesign as ReportCardDesign | null) ??
+    (classId ? await resolveReportCardDesign(supabase, { schoolId: school_id, classId }) : null);
 
   const [components, gradingRows, psychomotorTraits, affectiveTraits] = await Promise.all([
     resolveTemplateRows(school_id, classId, "class_components_templates", "components_templates", "components_rows"),
