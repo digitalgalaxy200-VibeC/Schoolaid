@@ -88,7 +88,7 @@ function ReadinessRowView({ row }: { row: ReadinessRow }) {
       </div>
       <p className="text-caption text-text-muted mt-1">
         {measured
-          ? `${row.entered} of ${row.expected} marks entered · ${row.studentCount} students, ${row.subjectCount} subjects`
+          ? `${row.entered} of ${row.expected} student-subject entries · ${row.studentCount} students, ${row.subjectCount} subjects`
           : row.componentCount === 0
             ? "No assessment components are set up for this class yet."
             : "No subjects or students are assigned to this class yet."}

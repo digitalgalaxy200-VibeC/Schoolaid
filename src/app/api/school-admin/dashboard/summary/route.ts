@@ -11,6 +11,7 @@ import {
 import { getTermProgress, schoolTodayISO } from "@/lib/school-admin/term";
 import { summarizeDaily, type AttendanceStatus } from "@/lib/attendance/daily";
 import { readFinanceEntitlement } from "@/lib/finance/entitlement";
+import { listResolvedReportCardPolicies } from "@/lib/report-card-policy";
 
 /**
  * GET /api/school-admin/dashboard/summary
@@ -46,6 +47,7 @@ export async function GET() {
     classTemplatesRes,
     levelTemplatesRes,
     componentTemplatesRes,
+    resolvedPolicies,
   ] = await Promise.all([
     supabase.from("schools").select("name, motto, slug").eq("id", school_id).maybeSingle(),
     supabase
@@ -90,6 +92,7 @@ export async function GET() {
       .select("level_id, template_id")
       .eq("school_id", school_id),
     supabase.from("components_templates").select("id").eq("school_id", school_id),
+    listResolvedReportCardPolicies(supabase, school_id),
   ]);
 
   if (classesRes.error) {
@@ -187,20 +190,31 @@ export async function GET() {
     else studentsByClass.set(student.class_id, [student.id]);
   }
 
-  const readinessInputs: ReadinessInput[] = classes.map((cls) => {
-    const templateId =
-      classTemplateMap.get(cls.id) ??
-      (cls.academic_level_id ? levelTemplateMap.get(cls.academic_level_id) : undefined) ??
-      defaultTemplateId;
+  const readinessInputs: ReadinessInput[] = classes
+    // Early Years classes are assessed by observation, not by subject marks.
+    // Their work lives in developmental ratings/submissions, so an academic
+    // "0%" would be a false accusation. They are simply not part of this
+    // academic readiness list.
+    .filter(
+      (cls) =>
+        !resolvedPolicies.some(
+          (policy) => policy.classId === cls.id && policy.format === "developmental",
+        ),
+    )
+    .map((cls) => {
+      const templateId =
+        classTemplateMap.get(cls.id) ??
+        (cls.academic_level_id ? levelTemplateMap.get(cls.academic_level_id) : undefined) ??
+        defaultTemplateId;
 
-    return {
-      classId: cls.id,
-      className: cls.name,
-      studentIds: studentsByClass.get(cls.id) ?? [],
-      subjectIds: subjectsByClass.get(cls.id) ?? [],
-      componentIds: templateId ? rowsByTemplate.get(templateId) ?? [] : [],
-    };
-  });
+      return {
+        classId: cls.id,
+        className: cls.name,
+        studentIds: studentsByClass.get(cls.id) ?? [],
+        subjectIds: subjectsByClass.get(cls.id) ?? [],
+        componentIds: templateId ? rowsByTemplate.get(templateId) ?? [] : [],
+      };
+    });
 
   let sessionName = "";
   if (termRow?.session_id) {

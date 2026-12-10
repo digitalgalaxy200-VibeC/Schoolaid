@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Input, Card } from "@/components/ui";
 import { CURRENCY_OPTIONS } from "@/lib/finance/currency";
 import { ProfileDetailsForm } from "@/components/profile/ProfileDetailsForm";
@@ -45,6 +45,60 @@ function SectionHeading({
 }
 
 /**
+ * One collapsible block on the School Profile screen.
+ *
+ * The page is four long forms; keeping them all open means scrolling past
+ * everything to reach the one you came for. Only one is open at a time, so
+ * clicking a header opens that block and closes the rest.
+ */
+function AccordionCard({
+  id,
+  title,
+  description,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Card variant="default" className="shadow-sm overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={`${id}-content`}
+        className="flex w-full items-center justify-between gap-3 p-5 text-left transition-colors hover:bg-bg/60"
+      >
+        <span className="min-w-0">
+          <span className="block text-body font-bold text-text-primary">{title}</span>
+          <span className="mt-1 block text-caption text-text-muted">{description}</span>
+        </span>
+        <svg
+          className={`h-4 w-4 shrink-0 text-text-muted transition-transform ${open ? "rotate-90" : ""}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+      {open && (
+        <div id={`${id}-content`} className="border-t border-border p-5">
+          {children}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/**
  * Two records live on this screen and they must not be confused:
  *
  *   THE SCHOOL      — a public institution: name, logo, address, phone, the
@@ -64,6 +118,10 @@ export default function SchoolProfile() {
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Every block starts collapsed; opening one closes the rest.
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  const toggleSection = (key: string) =>
+    setOpenSection((current) => (current === key ? null : key));
 
   // ── The representative ────────────────────────────────────
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -192,13 +250,14 @@ export default function SchoolProfile() {
           description="These appear on your website, report cards and receipts. They describe the institution, not the person managing it."
         />
 
-        <Card variant="default" className="shadow-sm">
-          <div className="p-5">
-            <h3 className="text-body font-bold text-text-primary">Logo</h3>
-            <p className="mt-1 text-caption text-text-muted">
-              Used on your website, report cards and the sign-in page.
-            </p>
-            <div className="mt-4 flex items-center gap-4">
+        <AccordionCard
+          id="logo"
+          title="Logo"
+          description="Used on your website, report cards and the sign-in page."
+          open={openSection === "logo"}
+          onToggle={() => toggleSection("logo")}
+        >
+            <div className="flex items-center gap-4">
               <div className="w-24 h-24 rounded-xl border-2 border-border overflow-hidden bg-bg flex items-center justify-center shrink-0">
                 {form.logo_url ? (
                   <img src={form.logo_url} alt="Logo" className="w-full h-full object-contain" />
@@ -243,11 +302,16 @@ export default function SchoolProfile() {
                 ) : null}
               </div>
             </div>
-          </div>
-        </Card>
+        </AccordionCard>
 
-        <Card variant="default" className="shadow-sm">
-          <form onSubmit={save} className="p-5 space-y-4">
+        <AccordionCard
+          id="school-details"
+          title="School details"
+          description="Name, motto, contacts and finance currency."
+          open={openSection === "school-details"}
+          onToggle={() => toggleSection("school-details")}
+        >
+          <form onSubmit={save} className="space-y-4">
             {msg ? (
               <div
                 className={`rounded-sm px-4 py-2 text-small font-medium ${
@@ -332,7 +396,7 @@ export default function SchoolProfile() {
               Save school details
             </Button>
           </form>
-        </Card>
+        </AccordionCard>
       </section>
 
       {/* ─────────────────────────────────────────────────────
@@ -345,26 +409,40 @@ export default function SchoolProfile() {
           description="Your name, your phone and the email you sign in with. These belong to you, not to the school — changing them does not change the school's public details above."
         />
 
-        {me ? (
-          <ProfileDetailsForm
-            role="school_admin"
-            initial={{
-              full_name: me.profile_full_name ?? "",
-              phone: me.phone ?? "",
-              contact_email: me.contact_email ?? "",
-              percent: me.profile_percent ?? 0,
-              complete: me.profile_complete === true,
-            }}
-            showHeading={false}
-            contactEmailEditable={false}
-            description="Your own details, used by SchoolAid to reach you. No gender is recorded — this account represents the school."
-          />
-        ) : null}
+        <AccordionCard
+          id="your-details"
+          title="Your details"
+          description="Your name, phone and profile completeness."
+          open={openSection === "your-details"}
+          onToggle={() => toggleSection("your-details")}
+        >
+          {me ? (
+            <ProfileDetailsForm
+              role="school_admin"
+              initial={{
+                full_name: me.profile_full_name ?? "",
+                phone: me.phone ?? "",
+                contact_email: me.contact_email ?? "",
+                percent: me.profile_percent ?? 0,
+                complete: me.profile_complete === true,
+              }}
+              showHeading={false}
+              contactEmailEditable={false}
+              description="Your own details, used by SchoolAid to reach you. No gender is recorded — this account represents the school."
+            />
+          ) : (
+            <p className="text-small text-text-muted">Loading your details…</p>
+          )}
+        </AccordionCard>
 
-        <Card variant="default" className="shadow-sm">
-          <div className="p-5">
-            <h3 className="text-body font-bold text-text-primary">Sign-in email</h3>
-            <p className="mt-1 text-small text-text-secondary">
+        <AccordionCard
+          id="sign-in-email"
+          title="Sign-in email"
+          description="The address that signs you in and how SchoolAid reaches you."
+          open={openSection === "sign-in-email"}
+          onToggle={() => toggleSection("sign-in-email")}
+        >
+            <p className="text-small text-text-secondary">
               This is the address that signs you in, and the one SchoolAid reaches you on. It is
               separate from the school&apos;s public contact email above. Changing it replaces the
               old address immediately — that address stops working.
@@ -409,8 +487,7 @@ export default function SchoolProfile() {
                 Change email
               </Button>
             </form>
-          </div>
-        </Card>
+        </AccordionCard>
       </section>
     </div>
   );

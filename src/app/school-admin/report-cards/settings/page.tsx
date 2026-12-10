@@ -201,9 +201,6 @@ export default function ReportCardSettingsPage() {
                 />
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-              Leave a date empty to print — instead of a date.
-            </p>
           </div>
         </div>
       </div>
