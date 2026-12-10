@@ -31,8 +31,9 @@ export type ReadinessRow = {
   className: string;
   studentCount: number;
   subjectCount: number;
+  /** How many components the class is configured with (informational). */
   componentCount: number;
-  /** students × subjects × components. 0 means the class is not configured. */
+  /** students × subjects. 0 means the class is not configured. */
   expected: number;
   entered: number;
   /** 0–100, or null when there is nothing to measure yet. */
@@ -40,14 +41,19 @@ export type ReadinessRow = {
 };
 
 /**
- * Marks entered as a share of the marks this class is expected to hold.
+ * Marks reported as a share of the students × subjects the class owes.
  *
- * A row counts once per student/subject/component (the unique key since
- * migration 016) and only when its subject and component actually belong to the
- * class — a stray row from another class's setup cannot inflate the percentage.
- * A class with no students, subjects or components returns `percent: null`:
- * "not measured" is honest, "0%" would blame the teacher for an unconfigured
- * class.
+ * THIS MATCHES THE TEACHER'S SUBMIT GATE. The gate (`report-card/submit`) asks
+ * only whether each student has a score row for each class subject — it does not
+ * require every assessment component. A dashboard that multiplied by the
+ * component count therefore showed a class as 10% while the teacher's screen
+ * correctly said it was finished. One definition, used by both.
+ *
+ * A student/subject pair counts once no matter how many component rows exist. A
+ * row only counts when its subject belongs to the class, so a stray row from
+ * another class's setup cannot inflate the number. A class with no students or
+ * subjects returns `percent: null`: "not measured" is honest, "0%" would blame
+ * the teacher for an unconfigured class.
  */
 export function computeReadiness(
   classes: ReadinessInput[],
@@ -71,18 +77,17 @@ export function computeReadiness(
 
   const enteredByClass = new Map<string, Set<string>>();
   for (const score of scores) {
-    if (!score.subject_id || !score.component_id) continue;
+    if (!score.subject_id) continue;
     const lookup = byStudent.get(score.student_id);
     if (!lookup) continue;
     if (!lookup.subjects.has(score.subject_id)) continue;
-    if (!lookup.components.has(score.component_id)) continue;
 
     let entered = enteredByClass.get(lookup.classId);
     if (!entered) {
       entered = new Set<string>();
       enteredByClass.set(lookup.classId, entered);
     }
-    entered.add(`${score.student_id}:${score.subject_id}:${score.component_id}`);
+    entered.add(`${score.student_id}:${score.subject_id}`);
   }
 
   return classes
@@ -90,7 +95,7 @@ export function computeReadiness(
       const studentCount = cls.studentIds.length;
       const subjectCount = cls.subjectIds.length;
       const componentCount = cls.componentIds.length;
-      const expected = studentCount * subjectCount * componentCount;
+      const expected = studentCount * subjectCount;
       const entered = enteredByClass.get(cls.classId)?.size ?? 0;
       const percent =
         expected > 0

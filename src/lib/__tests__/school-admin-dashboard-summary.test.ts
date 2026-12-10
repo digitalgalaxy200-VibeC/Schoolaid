@@ -29,10 +29,11 @@ function score(
 }
 
 describe("computeReadiness", () => {
-  it("counts entered marks against students × subjects × components", () => {
+  it("counts subject entries against students × subjects, not components", () => {
     const rows = computeReadiness(
       [classInput()],
       [
+        // Two components for the same subject collapse to one subject entry.
         score("s1", "math", "ca1"),
         score("s1", "math", "exam"),
         score("s2", "english", "ca1"),
@@ -45,13 +46,35 @@ describe("computeReadiness", () => {
       studentCount: 2,
       subjectCount: 2,
       componentCount: 2,
-      expected: 8,
-      entered: 4,
+      expected: 4,
+      entered: 2,
       percent: 50,
     });
   });
 
-  it("ignores rows from another class, subject or component", () => {
+  it("treats a subject as reported when any one component has a mark", () => {
+    // The teacher submit gate only asks for a score row per student/subject.
+    // A class configured with three components must not look one-third done.
+    const rows = computeReadiness(
+      [
+        classInput({
+          studentIds: ["s1"],
+          subjectIds: ["math"],
+          componentIds: ["ca1", "exam", "project"],
+        }),
+      ],
+      [score("s1", "math", "ca1")],
+    );
+
+    expect(rows[0]).toMatchObject({
+      expected: 1,
+      entered: 1,
+      percent: 100,
+      componentCount: 3,
+    });
+  });
+
+  it("ignores rows from another class or subject", () => {
     const rows = computeReadiness(
       [classInput()],
       [
@@ -63,11 +86,12 @@ describe("computeReadiness", () => {
       ],
     );
 
-    expect(rows[0].entered).toBe(0);
-    expect(rows[0].percent).toBe(0);
+    // Only s1/math is a real student/subject pair for this class.
+    expect(rows[0].entered).toBe(1);
+    expect(rows[0].percent).toBe(25);
   });
 
-  it("counts a student/component pair once even if rows repeat", () => {
+  it("counts a student/subject pair once even if rows repeat", () => {
     const rows = computeReadiness(
       [classInput()],
       [
