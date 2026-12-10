@@ -4,51 +4,19 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Badge, Button, Modal, ConfirmDialog, toast } from "@/components/ui";
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
+import { DevelopmentalCard } from "@/components/developmental/DevelopmentalCard";
 import {
-  DevelopmentalCard,
-  type DevelopmentalCardData,
-} from "@/components/developmental/DevelopmentalCard";
-import { ReportCardData } from "@/lib/types/report-card";
+  ACADEMIC_PREVIEW,
+  developmentalPreviewData,
+} from "@/components/report-card/preview-data";
 import { DEFAULT_RATING_LABELS, MAX_RATING_OPTIONS } from "@/lib/developmental/types";
-
-const DUMMY_DATA: ReportCardData = {
-  school: { name: "Sample Academy", logo_url: null, address: "123 Learning Lane, Lagos", phone: "+234 800 000 0000", email: "info@sample.edu", motto: "Excellence in Learning" },
-  student: { name: "John Doe", admission_no: "ADM-2026-001", photo_url: null, gender: "Male", dob: "2015-03-12" },
-  classInfo: { className: "Basic 4", position: 3, totalStudents: 25 },
-  termInfo: { session: "2025/2026", term: "Second Term" },
-  academic: {
-    assessmentComponents: [
-      { id: "c1", name: "Test 1", max_score: 20, order: 1 },
-      { id: "c2", name: "Test 2", max_score: 20, order: 2 },
-      { id: "c3", name: "Exam", max_score: 60, order: 3 },
-    ],
-    subjects: [
-      { id: "1", name: "Mathematics", total_score: 85, grade: "A", remark: "Excellent", component_scores: { c1: 18, c2: 17, c3: 50 } },
-      { id: "2", name: "English Language", total_score: 72, grade: "B", remark: "Very Good", component_scores: { c1: 15, c2: 14, c3: 43 } },
-      { id: "3", name: "Basic Science", total_score: 68, grade: "B", remark: "Good", component_scores: { c1: 14, c2: 13, c3: 41 } },
-      { id: "4", name: "Social Studies", total_score: 90, grade: "A", remark: "Excellent", component_scores: { c1: 19, c2: 18, c3: 53 } },
-    ],
-    grandTotal: 315, average: 78.75, overallGrade: "B", maxPossibleTotal: 400,
-  },
-  attendance: { daysOpened: 65, daysPresent: 62, daysAbsent: 3 },
-  traits: {
-    psychomotor: [{ name: "Handwriting", score: "4" }, { name: "Drawing", score: "3" }, { name: "Sports", score: "5" }],
-    affective: [{ name: "Punctuality", score: "5" }, { name: "Neatness", score: "4" }, { name: "Honesty", score: "5" }],
-  },
-  remarks: { teacher: "A dedicated student who shows great enthusiasm for learning.", admin: "Keep up the excellent work!" },
-  gradingScales: [
-    { grade: "A", minimum_score: 70, maximum_score: 100, remark: "Excellent" },
-    { grade: "B", minimum_score: 60, maximum_score: 69, remark: "Very Good" },
-    { grade: "C", minimum_score: 50, maximum_score: 59, remark: "Good" },
-    { grade: "D", minimum_score: 40, maximum_score: 49, remark: "Fair" },
-    { grade: "F", minimum_score: 0, maximum_score: 39, remark: "Fail" },
-  ],
-  settings: { show_position: true, show_average: true, show_attendance: true, show_psychomotor: true, show_affective: true, show_teacher_remark: true, show_admin_remark: true, show_grading_key: true, show_photo: true, show_gender: true, show_dob: true, show_component_scores: true },
-};
+import type { ReportCardDesign } from "@/lib/types/report-card";
+import { DesignPreviewModal } from "./DesignPreviewModal";
 
 type Template = {
   id: string; name: string; description: string | null;
   status: "draft" | "published" | "archived"; version: number;
+  colors: { primary?: string | null; accent?: string | null; text?: string | null } | null;
   created_at: string; sections: [{ count: number }];
 };
 
@@ -57,42 +25,18 @@ type PlatformDesign = {
   is_active: boolean; ratings: string[];
 };
 
-/**
- * A design preview, not a claim about content: the platform starter carries the
- * rating columns but no statements, so the preview shows the card's shape with
- * empty rows. A school fills those rows with its own observations.
- */
-const developmentalPreview = (design: PlatformDesign): DevelopmentalCardData => ({
-  school: {
-    name: "Sample Academy",
-    logo_url: null,
-    motto: "Excellence in Learning",
-    address: "123 Learning Lane, Lagos",
-    phone: "+234 800 000 0000",
-  },
-  student: {
-    name: "John Doe",
-    class_name: "Nursery 2",
-    term: "Second Term",
-    session: "2025/2026",
-    photo_url: null,
-  },
-  attendance: { daysOpened: 65, daysPresent: 62, daysAbsent: 3 },
-  vacation: "12 Dec 2025",
-  resumption: "8 Jan 2026",
-  teacherRemark: null,
-  principalRemark: null,
-  templateName: design.name,
-  ratings: design.ratings.length ? design.ratings : DEFAULT_RATING_LABELS,
-  rows: [],
-});
-
 export default function TemplateLibraryPage() {
   const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [designs, setDesigns] = useState<PlatformDesign[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [preview, setPreview] = useState<{
+    kind: "academic" | "developmental";
+    name: string;
+    design?: ReportCardDesign | null;
+    ratings?: string[];
+  } | null>(null);
 
   const [editDesign, setEditDesign] = useState<PlatformDesign | null>(null);
   const [editForm, setEditForm] = useState({
@@ -239,7 +183,7 @@ export default function TemplateLibraryPage() {
                     className="origin-top-left"
                     style={{ transform: "scale(0.28)", width: "357%", height: "357%" }}
                   >
-                    <DevelopmentalCard data={developmentalPreview(d)} />
+                    <DevelopmentalCard data={developmentalPreviewData(d.name, d.ratings)} />
                   </div>
                 </div>
 
@@ -263,6 +207,19 @@ export default function TemplateLibraryPage() {
                   </div>
 
                   <div className="flex items-center justify-end gap-2 mt-3">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setPreview({
+                          kind: "developmental",
+                          name: d.name,
+                          ratings: d.ratings,
+                        })
+                      }
+                    >
+                      Preview
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => openEditDesign(d)}>
                       Edit Design
                     </Button>
@@ -305,7 +262,21 @@ export default function TemplateLibraryPage() {
                   className="origin-top-left"
                   style={{ transform: "scale(0.28)", width: "357%", height: "357%" }}
                 >
-                  <ReportCardUI data={DUMMY_DATA} />
+                  <ReportCardUI
+                    data={{
+                      ...ACADEMIC_PREVIEW,
+                      design: {
+                        template_id: t.id,
+                        name: t.name,
+                        colors: {
+                          primary: t.colors?.primary || "#2748A9",
+                          accent: t.colors?.accent || "#E78C20",
+                          text: t.colors?.text || "#1A1A1A",
+                        },
+                        sections: [],
+                      },
+                    }}
+                  />
                 </div>
               </div>
 
@@ -322,6 +293,29 @@ export default function TemplateLibraryPage() {
                     <span>{t.sections?.[0]?.count ?? 0} sections</span>
                   </div>
                   <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPreview({
+                          kind: "academic",
+                          name: t.name,
+                          design: {
+                            template_id: t.id,
+                            name: t.name,
+                            colors: {
+                              primary: t.colors?.primary || "#2748A9",
+                              accent: t.colors?.accent || "#E78C20",
+                              text: t.colors?.text || "#1A1A1A",
+                            },
+                            sections: [],
+                          },
+                        });
+                      }}
+                    >
+                      Preview
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); router.push(`/super-admin/templates/${t.id}`); }}>
                       Edit Design
                     </Button>
@@ -443,6 +437,15 @@ export default function TemplateLibraryPage() {
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleteTarget(null)}
         loading={deleting}
+      />
+
+      <DesignPreviewModal
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        kind={preview?.kind ?? "academic"}
+        name={preview?.name ?? "Design"}
+        design={preview?.design ?? null}
+        ratings={preview?.ratings}
       />
     </div>
   );
