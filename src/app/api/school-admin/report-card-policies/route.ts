@@ -25,39 +25,47 @@ export async function GET() {
 
   const supabase = getServiceClient();
 
-  const [levelsRes, classesRes, academicRes, developmentalRes, policyRes] = await Promise.all([
-    supabase
-      .from("academic_levels")
-      .select("id, name, display_order")
-      .eq("school_id", school_id)
-      .order("display_order"),
-    supabase
-      .from("classes")
-      .select("id, name, grade_level, academic_level_id")
-      .eq("school_id", school_id)
-      .order("name"),
-    supabase
-      .from("report_card_templates")
-      .select("id, name, status")
-      .eq("status", "published")
-      .is("deleted_at", null)
-      .order("name"),
-    supabase
-      .from("developmental_templates")
-      .select("id, name")
-      .eq("school_id", school_id)
-      .eq("is_platform", false)
-      .eq("is_active", true)
-      .is("deleted_at", null)
-      .order("name"),
-    supabase
-      .from("report_card_policies")
-      .select(
-        "id, scope, academic_level_id, class_id, format, academic_template_id, developmental_template_id",
-      )
-      .eq("school_id", school_id)
-      .eq("is_active", true),
-  ]);
+  const [levelsRes, classesRes, academicRes, devSchoolRes, devPlatformRes, policyRes] =
+    await Promise.all([
+      supabase
+        .from("academic_levels")
+        .select("id, name, display_order")
+        .eq("school_id", school_id)
+        .order("display_order"),
+      supabase
+        .from("classes")
+        .select("id, name, grade_level, academic_level_id")
+        .eq("school_id", school_id)
+        .order("name"),
+      supabase
+        .from("report_card_templates")
+        .select("id, name, status")
+        .eq("status", "published")
+        .is("deleted_at", null)
+        .order("name"),
+      supabase
+        .from("developmental_templates")
+        .select("id, name")
+        .eq("school_id", school_id)
+        .eq("is_platform", false)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .order("name"),
+      supabase
+        .from("developmental_templates")
+        .select("id, name")
+        .eq("is_platform", true)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .order("name"),
+      supabase
+        .from("report_card_policies")
+        .select(
+          "id, scope, academic_level_id, class_id, format, academic_template_id, developmental_template_id",
+        )
+        .eq("school_id", school_id)
+        .eq("is_active", true),
+    ]);
 
   // The migration may not be applied yet; that is a "not enabled" state, not a 500.
   const tableReady = !policyRes.error;
@@ -97,12 +105,28 @@ export async function GET() {
 
   const resolved = tableReady ? await listResolvedReportCardPolicies(supabase, school_id) : [];
 
+  // The platform default is listed first so a school can choose it without being
+  // told to "add" anything. Selecting it makes the API create the school's own
+  // copy (see setReportCardPolicy).
+  const developmentalDesigns = [
+    ...(devPlatformRes.data ?? []).map((design) => ({
+      id: design.id as string,
+      name: `${design.name} (Default)`,
+      is_platform: true,
+    })),
+    ...(devSchoolRes.data ?? []).map((design) => ({
+      id: design.id as string,
+      name: design.name as string,
+      is_platform: false,
+    })),
+  ];
+
   return NextResponse.json({
     tableReady,
     sections,
     unassignedClasses,
     academicDesigns: academicRes.data ?? [],
-    developmentalDesigns: developmentalRes.data ?? [],
+    developmentalDesigns,
     schoolPolicy: policies.find((p) => p.scope === "school") ?? null,
     sectionPolicies: policies.filter((p) => p.scope === "section"),
     classPolicies: policies.filter((p) => p.scope === "class"),

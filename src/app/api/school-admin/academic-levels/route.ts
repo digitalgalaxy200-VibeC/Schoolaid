@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
   const supabase = getServiceClient();
 
-  let level_id = id;
+  let level_id: string | undefined = id;
   if (level_id) {
     // Ownership: an existing level being edited must belong to this school
     const { data: owned } = await supabase
@@ -51,24 +51,45 @@ export async function POST(request: Request) {
       .eq("school_id", school_id)
       .maybeSingle();
     if (!owned) return NextResponse.json({ error: "Level not found in this school" }, { status: 404 });
+  }
+
+  // Ownership: every class being linked to this level must belong to this school,
+  // and a class can belong to only ONE academic level. Moving a class silently
+  // would remove it from the other level without telling anyone.
+  // Validate BEFORE writing anything so a rejected request cannot leave a
+  // half-created level behind.
+  if (class_ids.length > 0) {
+    const unique = Array.from(new Set(class_ids as string[]));
+    const { data: selectedClasses } = await supabase
+      .from("classes")
+      .select("id, name, academic_level_id")
+      .eq("school_id", school_id)
+      .in("id", unique);
+
+    if ((selectedClasses ?? []).length !== unique.length) {
+      return NextResponse.json({ error: "One or more classes do not belong to this school" }, { status: 400 });
+    }
+
+    const inAnotherLevel = (selectedClasses ?? []).filter(
+      (cls) => cls.academic_level_id && cls.academic_level_id !== level_id,
+    );
+    if (inAnotherLevel.length > 0) {
+      const names = inAnotherLevel.map((cls) => cls.name).join(", ");
+      return NextResponse.json(
+        {
+          error: `A class can belong to only one academic level. Remove ${names} from the other level first.`,
+        },
+        { status: 400 },
+      );
+    }
+  }
+
+  if (level_id) {
     await supabase.from("academic_levels").update({ name, display_order }).eq("id", level_id).eq("school_id", school_id);
   } else {
     const { data, error } = await supabase.from("academic_levels").insert({ school_id, name, display_order }).select().single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     level_id = data.id;
-  }
-
-  // Ownership: every class being linked to this level must belong to this school
-  if (class_ids.length > 0) {
-    const unique = Array.from(new Set(class_ids));
-    const { count: ownedCount } = await supabase
-      .from("classes")
-      .select("id", { count: "exact", head: true })
-      .eq("school_id", school_id)
-      .in("id", unique);
-    if ((ownedCount || 0) !== unique.length) {
-      return NextResponse.json({ error: "One or more classes do not belong to this school" }, { status: 400 });
-    }
   }
 
   // Always reset class assignments for this level first, then re-assign

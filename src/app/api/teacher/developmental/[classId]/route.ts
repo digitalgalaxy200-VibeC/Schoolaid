@@ -2,9 +2,8 @@ import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import {
-  loadTemplate,
+  resolveDevelopmentalTemplateForClass,
   saveRatings,
-  templateIdForClass,
 } from "@/lib/developmental/service";
 import { completion, visibleCategories, type RatingValue } from "@/lib/developmental/types";
 
@@ -52,13 +51,28 @@ async function authorise(classId: string) {
     if (!owns) return { error: 403 as const };
   }
 
-  const templateId = await templateIdForClass(supabase, teacher.school_id, classId);
-  if (!templateId) return { error: 409 as const };
+  // The class always gets a template: its own when usable, otherwise the
+  // SchoolAid default. Only a non-developmental class returns null here.
+  const resolved = await resolveDevelopmentalTemplateForClass(
+    supabase,
+    teacher.school_id,
+    classId,
+  );
+  if (!resolved) return { error: 409 as const };
 
-  const template = await loadTemplate(supabase, teacher.school_id, templateId);
-  if (!template) return { error: 404 as const };
+  if (resolved.source === "platform_default") {
+    console.warn(
+      `[teacher/developmental] class ${classId} is using the SchoolAid default (${resolved.reason}).`,
+    );
+  }
 
-  return { supabase, school_id: teacher.school_id, userId: teacher.userId, cls, template };
+  return {
+    supabase,
+    school_id: teacher.school_id,
+    userId: teacher.userId,
+    cls,
+    template: resolved.template,
+  };
 }
 
 export async function GET(_request: Request, { params }: Params) {

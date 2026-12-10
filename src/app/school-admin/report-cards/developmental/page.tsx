@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Card, Badge, toast } from "@/components/ui";
-import { MAX_STATEMENTS, DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
+import { Button, Card, Badge, ConfirmDialog, toast } from "@/components/ui";
+import { MAX_STATEMENTS, DEFAULT_RATING_LABELS, buildCardRows } from "@/lib/developmental/types";
+import type { CardRow } from "@/lib/developmental/types";
+import { DesignPreviewModal } from "@/components/report-card/DesignPreviewModal";
 
 /**
  * Developmental report card configuration.
@@ -21,8 +23,11 @@ type ApiTemplate = {
   name: string;
   description: string | null;
   is_active: boolean;
+  version: number;
   category_count: number;
   statement_count: number;
+  class_count: number;
+  class_names: string[];
 };
 
 type DraftStatement = { id?: string; text: string; is_active: boolean };
@@ -33,6 +38,20 @@ type PlatformDesign = {
   name: string;
   description: string | null;
   ratings: string[];
+  rating_options?: { id: string; label: string; display_order: number; is_active?: boolean }[];
+  categories?: Array<{
+    id: string;
+    name: string;
+    description?: string | null;
+    display_order: number;
+    is_active: boolean;
+    statements: Array<{
+      id: string;
+      text: string;
+      display_order: number;
+      is_active: boolean;
+    }>;
+  }>;
 };
 
 type PublishingRow = {
@@ -82,6 +101,8 @@ const countActive = (draft: Draft) =>
 export default function DevelopmentalTemplatesPage() {
   const [templates, setTemplates] = useState<ApiTemplate[]>([]);
   const [designs, setDesigns] = useState<PlatformDesign[]>([]);
+  const [previewDesign, setPreviewDesign] = useState<PlatformDesign | null>(null);
+  const [previewRows, setPreviewRows] = useState<CardRow[]>([]);
   const [publishing, setPublishing] = useState<PublishingState | null>(null);
   const [classes, setClasses] = useState<{ id: string; name: string }[]>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
@@ -90,6 +111,11 @@ export default function DevelopmentalTemplatesPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [adopting, setAdopting] = useState<string | null>(null);
+  const [duplicating, setDuplicating] = useState<string | null>(null);
+  const [toggling, setToggling] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ApiTemplate | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<ApiTemplate | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [publishingBusy, setPublishingBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -232,10 +258,62 @@ export default function DevelopmentalTemplatesPage() {
         toast.error(body.error || "Could not add that design");
         return;
       }
-      toast.success("Design added — now add your categories and statements");
+      toast.success(
+        "Default added — the categories and statements are already filled in. Edit them whenever you need.",
+      );
       await load();
+      if (typeof body.id === "string") await openTemplate(body.id);
     } finally {
       setAdopting(null);
+    }
+  };
+
+  /** Always a NEW school-owned copy, whether the source is the default or our own. */
+  const duplicateDesign = async (sourceId: string) => {
+    setDuplicating(sourceId);
+    try {
+      const res = await fetch("/api/school-admin/developmental/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ duplicate_id: sourceId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not duplicate that design");
+        return;
+      }
+      toast.success("Copied — rename it and edit the categories below.");
+      await load();
+      if (typeof body.id === "string") await openTemplate(body.id);
+    } finally {
+      setDuplicating(null);
+    }
+  };
+
+  const toggleTemplateActive = async (template: ApiTemplate) => {
+    setToggling(template.id);
+    try {
+      const res = await fetch(
+        `/api/school-admin/developmental/templates/${template.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_active: !template.is_active }),
+        },
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not update the template");
+        return;
+      }
+      toast.success(
+        template.is_active
+          ? "Deactivated — classes using it now fall back to the SchoolAid default"
+          : "Activated",
+      );
+      await load();
+    } finally {
+      setToggling(null);
     }
   };
 
@@ -260,6 +338,86 @@ export default function DevelopmentalTemplatesPage() {
       await load();
     } finally {
       setPublishingBusy(null);
+    }
+  };
+
+  const previewTemplate = async (id: string) => {
+    setError(null);
+    const res = await fetch(`/api/school-admin/developmental/templates/${id}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.template) {
+      toast.error(body.error || "Could not preview that template");
+      return;
+    }
+    const template = body.template as {
+      id: string;
+      name: string;
+      ratings: { id: string; label: string; is_active: boolean }[];
+      categories: {
+        id: string;
+        name: string;
+        is_active: boolean;
+        statements: { id: string; text: string; is_active: boolean }[];
+      }[];
+    };
+
+    const ratingOptions = template.ratings
+      .filter((rating) => rating.is_active !== false)
+      .map((rating, index) => ({
+        id: rating.id,
+        label: rating.label,
+        display_order: index,
+        is_active: true,
+      }));
+    const categories = template.categories
+      .filter((category) => category.is_active !== false)
+      .map((category, index) => ({
+        id: category.id,
+        name: category.name,
+        description: null,
+        display_order: index,
+        is_active: true,
+        statements: category.statements
+          .filter((statement) => statement.is_active !== false)
+          .map((statement, statementIndex) => ({
+            id: statement.id,
+            text: statement.text,
+            display_order: statementIndex,
+            is_active: true,
+          })),
+      }));
+
+    const design: PlatformDesign = {
+      id: template.id,
+      name: template.name,
+      description: null,
+      ratings: ratingOptions.map((rating) => rating.label),
+      rating_options: ratingOptions,
+      categories,
+    };
+    setPreviewDesign(design);
+    setPreviewRows(buildPreviewRows(design));
+  };
+
+  const removeTemplate = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/school-admin/developmental/templates/${deleteTarget.id}`,
+        { method: "DELETE" },
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not delete the template");
+        return;
+      }
+      toast.success("Template deleted");
+      if (draft?.id === deleteTarget.id) setDraft(null);
+      setDeleteTarget(null);
+      await load();
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -303,6 +461,22 @@ export default function DevelopmentalTemplatesPage() {
     return "Standard academic card";
   };
 
+  const buildPreviewRows = (design: PlatformDesign): CardRow[] => {
+    const ratingOptions = design.rating_options ?? [];
+    const values: Record<string, string> = {};
+    let index = 0;
+    for (const category of design.categories ?? []) {
+      for (const statement of category.statements ?? []) {
+        const option = ratingOptions.length
+          ? ratingOptions[index % ratingOptions.length]
+          : null;
+        if (option) values[statement.id] = option.id;
+        index += 1;
+      }
+    }
+    return buildCardRows(design.categories ?? [], ratingOptions, values);
+  };
+
   return (
     <div className="p-4 tablet:p-8 space-y-6">
       <div className="flex flex-col gap-3 tablet:flex-row tablet:items-center tablet:justify-between">
@@ -316,9 +490,11 @@ export default function DevelopmentalTemplatesPage() {
             {MAX_STATEMENTS} statements.
           </p>
         </div>
-        <Button onClick={() => setDraft(emptyDraft())} className="w-full tablet:w-auto">
-          New template
-        </Button>
+        {templates.length === 0 && (
+          <Button onClick={() => setDraft(emptyDraft())} className="w-full tablet:w-auto">
+            New template
+          </Button>
+        )}
       </div>
 
       {draft && (
@@ -509,9 +685,11 @@ export default function DevelopmentalTemplatesPage() {
 
         {designs.length > 0 && (
           <div className="rounded-lg border border-border bg-surface p-3 space-y-2">
-            <p className="text-small font-semibold text-text-primary">Start from a design</p>
+            <p className="text-small font-semibold text-text-primary">SchoolAid default</p>
             <p className="text-caption text-text-muted">
-              Adds a copy you can edit. The shared design itself stays unchanged.
+              The Early Years report card every class falls back to. “Use default” adds it to your
+              school with the categories and statements filled in. “Duplicate” makes an independent
+              copy you can rename and reshape.
             </p>
             <ul className="divide-y divide-border">
               {designs.map((d) => (
@@ -522,14 +700,34 @@ export default function DevelopmentalTemplatesPage() {
                       {(d.ratings.length ? d.ratings : DEFAULT_RATING_LABELS).join(" · ")}
                     </p>
                   </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={adopting === d.id}
-                    onClick={() => void addDesign(d.id)}
-                  >
-                    Add design
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setPreviewDesign(d);
+                        setPreviewRows(buildPreviewRows(d));
+                      }}
+                    >
+                      Preview
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      loading={duplicating === d.id}
+                      onClick={() => void duplicateDesign(d.id)}
+                    >
+                      Duplicate
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={adopting === d.id}
+                      onClick={() => void addDesign(d.id)}
+                    >
+                      Use default
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -549,13 +747,50 @@ export default function DevelopmentalTemplatesPage() {
                 <div className="min-w-0">
                   <p className="text-body font-semibold text-text-primary">{t.name}</p>
                   <p className="text-caption text-text-muted">
-                    {t.category_count} categories · {t.statement_count} statements
+                    v{t.version} · {t.category_count} categories · {t.statement_count} statements ·{" "}
+                    {t.class_count === 0
+                      ? "no classes"
+                      : `${t.class_count} class${t.class_count === 1 ? "" : "es"}`}
                     {t.is_active ? "" : " · inactive"}
                   </p>
+                  {t.class_names.length > 0 && (
+                    <p className="text-caption text-text-muted">{t.class_names.join(", ")}</p>
+                  )}
                 </div>
-                <Button variant="secondary" size="sm" onClick={() => void openTemplate(t.id)}>
-                  Edit
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => void previewTemplate(t.id)}>
+                    Preview
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => void openTemplate(t.id)}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={duplicating === t.id}
+                    onClick={() => void duplicateDesign(t.id)}
+                  >
+                    Duplicate
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={toggling === t.id}
+                    onClick={() =>
+                      t.is_active ? setDeactivateTarget(t) : void toggleTemplateActive(t)
+                    }
+                  >
+                    {t.is_active ? "Deactivate" : "Activate"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-error"
+                    onClick={() => setDeleteTarget(t)}
+                  >
+                    Delete
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
@@ -565,8 +800,8 @@ export default function DevelopmentalTemplatesPage() {
       <Card variant="default" className="space-y-3">
         <h2 className="text-h3 font-semibold">Which classes use it</h2>
         <p className="text-small text-text-secondary">
-          A class with nothing selected uses its section&apos;s design, or the standard academic
-          card. Section designs are set under{" "}
+          Choose the classes that use this Early Years card. Every other class uses the standard
+          academic card. Section-wide choices are on{" "}
           <Link href="/school-admin/report-cards/designs" className="text-primary hover:underline">
             Report card designs
           </Link>
@@ -661,6 +896,49 @@ export default function DevelopmentalTemplatesPage() {
           </>
         )}
       </Card>
+
+      <DesignPreviewModal
+        open={!!previewDesign}
+        onClose={() => setPreviewDesign(null)}
+        kind="developmental"
+        name={previewDesign?.name ?? "Early Years Developmental Assessment"}
+        ratings={previewDesign?.ratings}
+        rows={previewRows}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        title="Delete template?"
+        message={
+          deleteTarget
+            ? `"${deleteTarget.name}" will be removed. This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete"
+        onConfirm={() => void removeTemplate()}
+        onCancel={() => setDeleteTarget(null)}
+        loading={deleting}
+      />
+
+      <ConfirmDialog
+        open={!!deactivateTarget}
+        title="Deactivate template?"
+        message={
+          deactivateTarget
+            ? deactivateTarget.class_count > 0
+              ? `"${deactivateTarget.name}" will stop being assignable, and these classes will switch to the SchoolAid default: ${deactivateTarget.class_names.join(", ")}. Its content and recorded ratings are kept, and published cards are unchanged.`
+              : `"${deactivateTarget.name}" will stop being assignable. No class is using it. Its content and recorded ratings are kept.`
+            : ""
+        }
+        confirmLabel="Deactivate"
+        onConfirm={() => {
+          const target = deactivateTarget;
+          setDeactivateTarget(null);
+          if (target) void toggleTemplateActive(target);
+        }}
+        onCancel={() => setDeactivateTarget(null)}
+        loading={!!deactivateTarget && toggling === deactivateTarget.id}
+      />
     </div>
   );
 }

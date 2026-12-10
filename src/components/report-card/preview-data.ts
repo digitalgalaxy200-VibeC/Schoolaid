@@ -102,6 +102,7 @@ const SAMPLE_ROWS: CardRow[] = [
 export function developmentalPreviewData(
   templateName: string,
   ratings: string[],
+  rows?: CardRow[],
 ): DevelopmentalCardData {
   return {
     school: {
@@ -110,6 +111,7 @@ export function developmentalPreviewData(
       motto: "Excellence in Learning",
       address: "123 Learning Lane, Lagos",
       phone: "+234 800 000 0000",
+      email: "info@sample.edu",
     },
     student: {
       name: "John Doe",
@@ -117,6 +119,8 @@ export function developmentalPreviewData(
       term: "Second Term",
       session: "2025/2026",
       photo_url: null,
+      admission_no: "ADM-2026-001",
+      gender: "Male",
     },
     attendance: { daysOpened: 65, daysPresent: 62, daysAbsent: 3 },
     vacation: "12 Dec 2025",
@@ -125,6 +129,6 @@ export function developmentalPreviewData(
     principalRemark: "Keep up the good work.",
     templateName,
     ratings: ratings.length ? ratings : DEFAULT_RATING_LABELS,
-    rows: SAMPLE_ROWS,
+    rows: rows && rows.length ? rows : SAMPLE_ROWS,
   };
 }

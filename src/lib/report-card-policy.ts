@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { adoptPlatformTemplate } from "@/lib/developmental/adopt";
 
 /**
  * Which report card design a class should use.
@@ -307,7 +308,7 @@ export async function setReportCardPolicy(
   const academicLevelId = input.academicLevelId?.trim() || null;
   const classId = input.classId?.trim() || null;
   const academicTemplateId = input.academicTemplateId?.trim() || null;
-  const developmentalTemplateId = input.developmentalTemplateId?.trim() || null;
+  let developmentalTemplateId = input.developmentalTemplateId?.trim() || null;
 
   if (input.scope === "section") {
     if (!academicLevelId) return { ok: false, error: "A section must be selected." };
@@ -340,19 +341,49 @@ export async function setReportCardPolicy(
       .maybeSingle();
     if (!data) return { ok: false, error: "That academic design is not available." };
   } else {
+    // "Early Years" with no design picked means the SchoolAid default. The school
+    // gets its own copy, so it can customize later without ever being forced to
+    // choose a template up front — and choosing a design stays optional.
     if (!developmentalTemplateId) {
-      return { ok: false, error: "A developmental design must be selected." };
+      const { data: starter } = await db
+        .from("developmental_templates")
+        .select("id")
+        .eq("is_platform", true)
+        .eq("is_active", true)
+        .is("deleted_at", null)
+        .order("created_at")
+        .limit(1)
+        .maybeSingle();
+
+      if (!starter?.id) {
+        return { ok: false, error: "The SchoolAid default developmental design is not available." };
+      }
+
+      const added = await adoptPlatformTemplate(db, schoolId, actorId, starter.id as string);
+      if (!added.ok) return { ok: false, error: added.error };
+      developmentalTemplateId = added.value.id;
     }
-    const { data } = await db
+
+    const { data: template } = await db
       .from("developmental_templates")
-      .select("id")
+      .select("id, school_id, is_platform, is_active, deleted_at")
       .eq("id", developmentalTemplateId)
-      .eq("school_id", schoolId)
-      .eq("is_platform", false)
-      .eq("is_active", true)
-      .is("deleted_at", null)
       .maybeSingle();
-    if (!data) return { ok: false, error: "That developmental design is not available." };
+
+    if (!template || template.deleted_at || template.is_active === false) {
+      return { ok: false, error: "That developmental design is not available." };
+    }
+
+    if (template.is_platform) {
+      // The platform default is used directly by choosing it. The school gets its
+      // own copy (with the default categories and statements) so customizing it
+      // never changes another school's card.
+      const adopted = await adoptPlatformTemplate(db, schoolId, actorId, developmentalTemplateId);
+      if (!adopted.ok) return { ok: false, error: adopted.error };
+      developmentalTemplateId = adopted.value.id;
+    } else if (template.school_id !== schoolId) {
+      return { ok: false, error: "That developmental design is not available." };
+    }
   }
 
   // Partial unique indexes mean `upsert` cannot target them safely; replace the

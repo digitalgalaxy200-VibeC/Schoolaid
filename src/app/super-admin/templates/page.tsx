@@ -9,9 +9,10 @@ import {
   ACADEMIC_PREVIEW,
   developmentalPreviewData,
 } from "@/components/report-card/preview-data";
-import { DEFAULT_RATING_LABELS, MAX_RATING_OPTIONS } from "@/lib/developmental/types";
+import { DEFAULT_RATING_LABELS, MAX_RATING_OPTIONS, buildCardRows } from "@/lib/developmental/types";
+import type { CardRow } from "@/lib/developmental/types";
 import type { ReportCardDesign } from "@/lib/types/report-card";
-import { DesignPreviewModal } from "./DesignPreviewModal";
+import { DesignPreviewModal } from "@/components/report-card/DesignPreviewModal";
 
 type Template = {
   id: string; name: string; description: string | null;
@@ -23,6 +24,15 @@ type Template = {
 type PlatformDesign = {
   id: string; name: string; description: string | null;
   is_active: boolean; ratings: string[];
+  rating_options?: { id: string; label: string; display_order: number; is_active?: boolean }[];
+  categories?: Array<{
+    id: string;
+    name: string;
+    description?: string | null;
+    display_order: number;
+    is_active: boolean;
+    statements: Array<{ id: string; text: string; display_order: number; is_active: boolean }>;
+  }>;
 };
 
 export default function TemplateLibraryPage() {
@@ -36,6 +46,7 @@ export default function TemplateLibraryPage() {
     name: string;
     design?: ReportCardDesign | null;
     ratings?: string[];
+    rows?: CardRow[];
   } | null>(null);
 
   const [editDesign, setEditDesign] = useState<PlatformDesign | null>(null);
@@ -121,6 +132,22 @@ export default function TemplateLibraryPage() {
     } finally {
       setDeleting(false);
     }
+  };
+
+  const buildDesignRows = (design: PlatformDesign): CardRow[] => {
+    const ratingOptions = design.rating_options ?? [];
+    const values: Record<string, string> = {};
+    let index = 0;
+    for (const category of design.categories ?? []) {
+      for (const statement of category.statements ?? []) {
+        const option = ratingOptions.length
+          ? ratingOptions[index % ratingOptions.length]
+          : null;
+        if (option) values[statement.id] = option.id;
+        index += 1;
+      }
+    }
+    return buildCardRows(design.categories ?? [], ratingOptions, values);
   };
 
   const createTemplate = async () => {
@@ -215,6 +242,7 @@ export default function TemplateLibraryPage() {
                           kind: "developmental",
                           name: d.name,
                           ratings: d.ratings,
+                          rows: buildDesignRows(d),
                         })
                       }
                     >
@@ -262,7 +290,7 @@ export default function TemplateLibraryPage() {
                   className="origin-top-left"
                   style={{ transform: "scale(0.28)", width: "357%", height: "357%" }}
                 >
-                  <ReportCardUI
+                  dont ever <ReportCardUI
                     data={{
                       ...ACADEMIC_PREVIEW,
                       design: {
@@ -446,6 +474,7 @@ export default function TemplateLibraryPage() {
         name={preview?.name ?? "Design"}
         design={preview?.design ?? null}
         ratings={preview?.ratings}
+        rows={preview?.rows}
       />
     </div>
   );

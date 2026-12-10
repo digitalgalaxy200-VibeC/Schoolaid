@@ -24,7 +24,7 @@ export async function GET(
 
   const { data: student } = await supabase
     .from("students")
-    .select("id, student_id, photo_url, profiles(full_name)")
+    .select("id, student_id, gender, photo_url, profiles(full_name)")
     .eq("profile_id", userId)
     .maybeSingle();
 
@@ -67,6 +67,7 @@ export async function GET(
       name: (profile as { full_name?: string } | null)?.full_name ?? "Student",
       admission_number: student.student_id,
       photo_url: student.photo_url,
+      gender: student.gender,
       class_name: (klass?.name as string | undefined) ?? "",
     },
     session: sessionName,
