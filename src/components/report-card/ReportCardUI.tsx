@@ -67,20 +67,20 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
   const totalSubjects = data.academic.subjects.length;
   const density =
     totalSubjects <= 16
-      ? { rowFontSize: "13px", rowPad: "8px 8px", headFontSize: "11px" }
+      ? { rowFontSize: "12px", rowPad: "6px 8px", headFontSize: "10px" }
       : totalSubjects <= 20
-        ? { rowFontSize: "12.5px", rowPad: "6px 8px", headFontSize: "11px" }
+        ? { rowFontSize: "11.5px", rowPad: "5px 8px", headFontSize: "10px" }
         : totalSubjects <= 24
-          ? { rowFontSize: "11.5px", rowPad: "5px 6px", headFontSize: "10px" }
+          ? { rowFontSize: "11px", rowPad: "4px 6px", headFontSize: "10px" }
           : totalSubjects <= 28
-            ? { rowFontSize: "11px", rowPad: "4px 6px", headFontSize: "10px" }
-            : { rowFontSize: "10px", rowPad: "3px 6px", headFontSize: "10px" };
+            ? { rowFontSize: "10.5px", rowPad: "3px 6px", headFontSize: "9px" }
+            : { rowFontSize: "10px", rowPad: "3px 6px", headFontSize: "9px" };
   const rowH = density.rowPad;
   const rowFontSize = density.rowFontSize;
   // Let the table grow into the free space, but never past a sensible row
   // height: a class with five subjects gets a gap below the table rather than
   // five enormous rows. 28px is the header row.
-  const tableMaxHeight = totalSubjects * 52 + 28;
+  const tableMaxHeight = totalSubjects * 38 + 28;
 
   const s = data.settings || {
     show_position: true,
@@ -302,7 +302,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           <table style={{ width: "100%", height: "100%", borderCollapse: "collapse", fontSize: rowFontSize, lineHeight: 1.15 }}>
             <thead>
               <tr style={{ background: C.primaryBlue, color: C.onPrimary, fontSize: density.headFontSize }}>
-                <th style={{ padding: "6px 8px", textAlign: "left", fontWeight: 800, textTransform: "uppercase" }}>{sectionLabel("academic", "SUBJECT REPERTOIRE")}</th>
+                <th style={{ padding: "6px 8px", textAlign: "left", fontWeight: 800, textTransform: "uppercase" }}>{sectionLabel("academic", "ACADEMIC PERFORMANCE")}</th>
                 
                 {s.show_component_scores && components.map(c => (
                   <th key={c.id} style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "62px" }}>
