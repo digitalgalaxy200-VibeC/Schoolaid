@@ -1,14 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   CardRow,
-  Category,
   DevelopmentalTemplate,
-  RatingOption,
   RatingValue,
   Statement,
 } from "./types";
-import { DEFAULT_RATING_LABELS, buildCardRows, visibleCategories } from "./types";
+import { DEFAULT_RATING_LABELS, buildCardRows } from "./types";
 import type { TemplateInput } from "./validate";
+import { chooseDevelopmentalSource } from "./choice";
+import { copyTemplateContent } from "./copy";
 import { listResolvedReportCardPolicies, resolveReportCardPolicy } from "@/lib/report-card-policy";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -28,10 +28,11 @@ type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
 
 type TemplateRow = {
   id: string;
-  school_id: string;
+  school_id: string | null;
   name: string;
   description: string | null;
   is_active: boolean;
+  version?: number | null;
 };
 
 export async function listTemplates(
@@ -43,13 +44,17 @@ export async function listTemplates(
     name: string;
     description: string | null;
     is_active: boolean;
+    version: number;
     category_count: number;
     statement_count: number;
+    /** Classes whose resolved design is this template. */
+    class_count: number;
+    class_names: string[];
   }>
 > {
   const { data: templates } = await db
     .from("developmental_templates")
-    .select("id, name, description, is_active, created_at")
+    .select("id, name, description, is_active, created_at, version")
     .eq("school_id", schoolId)
     .eq("is_platform", false)
     .order("created_at");
@@ -85,53 +90,62 @@ export async function listTemplates(
     statementCount.set(templateId, (statementCount.get(templateId) ?? 0) + 1);
   }
 
+  // Which classes actually end up on each template, so the library can answer
+  // "is anything using this?" without opening every class.
+  const resolved = await listResolvedReportCardPolicies(db, schoolId);
+  const classesByTemplate = new Map<string, string[]>();
+  for (const row of resolved) {
+    if (row.format !== "developmental" || !row.developmentalTemplateId) continue;
+    const list = classesByTemplate.get(row.developmentalTemplateId) ?? [];
+    list.push(row.className);
+    classesByTemplate.set(row.developmentalTemplateId, list);
+  }
+
   return templates.map((t) => ({
     id: t.id as string,
     name: t.name as string,
     description: (t.description as string | null) ?? null,
     is_active: Boolean(t.is_active),
+    version: Number((t as { version?: number | null }).version ?? 1),
     category_count: (categories ?? []).filter((c) => c.template_id === t.id).length,
     statement_count: statementCount.get(t.id as string) ?? 0,
+    class_count: (classesByTemplate.get(t.id as string) ?? []).length,
+    class_names: [...(classesByTemplate.get(t.id as string) ?? [])].sort((a, b) =>
+      a.localeCompare(b),
+    ),
   }));
 }
 
-export async function loadTemplate(
+/** Loads a template's children. `scopeSchoolId` null = platform rows (school_id NULL). */
+async function hydrateTemplate(
   db: SupabaseClient,
-  schoolId: string,
-  templateId: string,
-): Promise<DevelopmentalTemplate | null> {
-  const { data: template } = await db
-    .from("developmental_templates")
-    .select("id, school_id, name, description, is_active")
-    .eq("id", templateId)
-    .eq("school_id", schoolId)
-    .maybeSingle<TemplateRow>();
-
-  if (!template) return null;
+  template: TemplateRow,
+  scopeSchoolId: string | null,
+): Promise<DevelopmentalTemplate> {
+  const categoriesQuery = db
+    .from("developmental_categories")
+    .select("id, name, description, display_order, is_active")
+    .eq("template_id", template.id)
+    .order("display_order");
+  const ratingsQuery = db
+    .from("developmental_rating_options")
+    .select("id, label, display_order, is_active")
+    .eq("template_id", template.id)
+    .order("display_order");
 
   const [{ data: categories }, { data: ratings }] = await Promise.all([
-    db
-      .from("developmental_categories")
-      .select("id, name, description, display_order, is_active")
-      .eq("school_id", schoolId)
-      .eq("template_id", templateId)
-      .order("display_order"),
-    db
-      .from("developmental_rating_options")
-      .select("id, label, display_order, is_active")
-      .eq("school_id", schoolId)
-      .eq("template_id", templateId)
-      .order("display_order"),
+    scopeSchoolId ? categoriesQuery.eq("school_id", scopeSchoolId) : categoriesQuery,
+    scopeSchoolId ? ratingsQuery.eq("school_id", scopeSchoolId) : ratingsQuery,
   ]);
 
   const categoryIds = (categories ?? []).map((c) => c.id as string);
+  const statementsQuery = db
+    .from("developmental_statements")
+    .select("id, category_id, text, display_order, is_active")
+    .in("category_id", categoryIds)
+    .order("display_order");
   const { data: statements } = categoryIds.length
-    ? await db
-        .from("developmental_statements")
-        .select("id, category_id, text, display_order, is_active")
-        .eq("school_id", schoolId)
-        .in("category_id", categoryIds)
-        .order("display_order")
+    ? await (scopeSchoolId ? statementsQuery.eq("school_id", scopeSchoolId) : statementsQuery)
     : { data: [] as Array<Record<string, unknown>> };
 
   const byCategory = new Map<string, Statement[]>();
@@ -149,10 +163,11 @@ export async function loadTemplate(
 
   return {
     id: template.id,
-    school_id: template.school_id,
+    school_id: template.school_id ?? "",
     name: template.name,
     description: template.description,
     is_active: template.is_active,
+    version: Number(template.version ?? 1),
     categories: (categories ?? []).map((c) => ({
       id: c.id as string,
       name: c.name as string,
@@ -168,6 +183,45 @@ export async function loadTemplate(
       is_active: Boolean(r.is_active),
     })),
   };
+}
+
+export async function loadTemplate(
+  db: SupabaseClient,
+  schoolId: string,
+  templateId: string,
+): Promise<DevelopmentalTemplate | null> {
+  const { data: template } = await db
+    .from("developmental_templates")
+    .select("id, school_id, name, description, is_active, version")
+    .eq("id", templateId)
+    .eq("school_id", schoolId)
+    .is("deleted_at", null)
+    .maybeSingle<TemplateRow>();
+
+  if (!template) return null;
+  return hydrateTemplate(db, template, schoolId);
+}
+
+/**
+ * The SchoolAid default design — the shelf every school falls back to.
+ * Platform rows carry `school_id = NULL`, so this deliberately does not scope by
+ * school; it only ever reads, and never exposes editing.
+ */
+export async function loadPlatformTemplate(
+  db: SupabaseClient,
+): Promise<DevelopmentalTemplate | null> {
+  const { data: template } = await db
+    .from("developmental_templates")
+    .select("id, school_id, name, description, is_active, version")
+    .eq("is_platform", true)
+    .eq("is_active", true)
+    .is("deleted_at", null)
+    .order("created_at")
+    .limit(1)
+    .maybeSingle<TemplateRow>();
+
+  if (!template) return null;
+  return hydrateTemplate(db, template, null);
 }
 
 /**
@@ -187,7 +241,7 @@ export async function saveTemplate(
   if (id) {
     const { data: existing } = await db
       .from("developmental_templates")
-      .select("id")
+      .select("id, version")
       .eq("id", id)
       .eq("school_id", schoolId)
       .maybeSingle();
@@ -199,6 +253,7 @@ export async function saveTemplate(
         name: input.name,
         description: input.description,
         is_active: input.is_active,
+        version: Number(existing.version ?? 1) + 1,
         updated_at: new Date().toISOString(),
       })
       .eq("id", id)
@@ -369,7 +424,7 @@ export async function deleteTemplate(
   schoolId: string,
   templateId: string,
 ): Promise<Saved<{ id: string }>> {
-  const [{ data: assignment }, { data: statements }] = await Promise.all([
+  const [assignmentRes, categoryRes, policyRes] = await Promise.all([
     db
       .from("class_report_card_templates")
       .select("id, classes(name)")
@@ -381,19 +436,53 @@ export async function deleteTemplate(
       .select("id")
       .eq("school_id", schoolId)
       .eq("template_id", templateId),
+    db
+      .from("report_card_policies")
+      .select("id")
+      .eq("school_id", schoolId)
+      .eq("developmental_template_id", templateId)
+      .limit(1),
   ]);
 
-  if (assignment?.length) {
+  if (assignmentRes.data?.length) {
     return {
       ok: false,
       error: "This template is assigned to a class. Remove the assignment before deleting it.",
     };
   }
-  if (statements?.length) {
+
+  // A section/class policy points at it. Deleting would silently remove that
+  // assignment, so ask the school to choose another design first.
+  if (policyRes.data?.length) {
     return {
       ok: false,
-      error: "This template has been used. Deactivate it instead — deleting would take recorded ratings with it.",
+      error:
+        "This design is in use by a section or class. Change that assignment before deleting it.",
     };
+  }
+
+  const categoryIds = (categoryRes.data ?? []).map((category) => category.id as string);
+  const { data: statements } = categoryIds.length
+    ? await db
+        .from("developmental_statements")
+        .select("id")
+        .in("category_id", categoryIds)
+    : { data: [] as Array<{ id: string }> };
+
+  const statementIds = (statements ?? []).map((statement) => statement.id as string);
+  if (statementIds.length) {
+    const { count } = await db
+      .from("developmental_ratings")
+      .select("id", { count: "exact", head: true })
+      .in("statement_id", statementIds);
+
+    if ((count ?? 0) > 0) {
+      return {
+        ok: false,
+        error:
+          "This template has recorded ratings. Deactivate it instead — deleting would take those ratings with it.",
+      };
+    }
   }
 
   const { error } = await db
@@ -405,15 +494,70 @@ export async function deleteTemplate(
   return { ok: true, value: { id: templateId } };
 }
 
-/** The template assigned to a class, or null (null = the academic card). */
-export async function templateIdForClass(
+/**
+ * The template a class must be assessed against, after the default fallback.
+ *
+ * Returns null only when the class is not developmental at all. A developmental
+ * class always comes back with a template: its own assignment when that is still
+ * usable, otherwise the SchoolAid default.
+ */
+export type ResolvedDevelopmentalTemplate = {
+  template: DevelopmentalTemplate;
+  templateId: string;
+  templateName: string;
+  source: "assigned" | "platform_default";
+  reason: "assigned" | "no_assignment" | "assignment_unavailable";
+  /** The template the policy pointed at, even when it was unusable. */
+  assignedTemplateId: string | null;
+};
+
+export async function resolveDevelopmentalTemplateForClass(
   db: SupabaseClient,
   schoolId: string,
   classId: string,
-): Promise<string | null> {
+): Promise<ResolvedDevelopmentalTemplate | null> {
   const policy = await resolveReportCardPolicy(db, { schoolId, classId });
-  return policy.format === "developmental" ? policy.developmentalTemplateId : null;
+  if (policy.format !== "developmental") return null;
+
+  const assignedTemplateId = policy.developmentalTemplateId ?? null;
+  const assigned = assignedTemplateId
+    ? await loadTemplate(db, schoolId, assignedTemplateId)
+    : null;
+  const assignedUsable = Boolean(assigned && assigned.is_active !== false);
+  const platform = assignedUsable ? null : await loadPlatformTemplate(db);
+
+  const choice = chooseDevelopmentalSource({
+    format: policy.format,
+    assignedTemplateId,
+    assignedUsable,
+    platformDefaultAvailable: Boolean(platform),
+  });
+
+  if (choice.kind === "none") return null;
+
+  if (choice.source === "assigned" && assigned) {
+    return {
+      template: assigned,
+      templateId: assigned.id,
+      templateName: assigned.name,
+      source: "assigned",
+      reason: "assigned",
+      assignedTemplateId,
+    };
+  }
+
+  // chooseDevelopmentalSource only reaches here when a platform default exists.
+  if (!platform) return null;
+  return {
+    template: platform,
+    templateId: platform.id,
+    templateName: platform.name,
+    source: "platform_default",
+    reason: choice.reason,
+    assignedTemplateId,
+  };
 }
+
 
 export async function listClassAssignments(
   db: SupabaseClient,
@@ -438,6 +582,29 @@ export async function assignTemplateToClass(
   classId: string,
   templateId: string | null,
 ): Promise<Saved<{ class_id: string; template_id: string | null }>> {
+  // Both sides must belong to this school. The API checks too; this is the
+  // second gate, because an assignment is a cross-table write.
+  const { data: cls } = await db
+    .from("classes")
+    .select("id")
+    .eq("id", classId)
+    .eq("school_id", schoolId)
+    .maybeSingle();
+  if (!cls) return { ok: false, error: "Class not found in this school." };
+
+  if (templateId) {
+    const { data: template } = await db
+      .from("developmental_templates")
+      .select("id")
+      .eq("id", templateId)
+      .eq("school_id", schoolId)
+      .eq("is_platform", false)
+      .eq("is_active", true)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (!template) return { ok: false, error: "That template is not available in this school." };
+  }
+
   await db
     .from("class_report_card_templates")
     .delete()
@@ -455,6 +622,89 @@ export async function assignTemplateToClass(
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true, value: { class_id: classId, template_id: templateId } };
+}
+
+/**
+ * Copies a template the school can see into a NEW school-owned template.
+ *
+ * Unlike adopting the default, this always creates a copy — two duplicates of the
+ * same source are two independent templates. Categories, statements and rating
+ * columns are copied with their order; the source is never modified.
+ */
+export async function duplicateTemplate(
+  db: SupabaseClient,
+  schoolId: string,
+  actorId: string | null,
+  sourceId: string,
+  name?: string,
+): Promise<Saved<{ id: string }>> {
+  const { data: source } = await db
+    .from("developmental_templates")
+    .select("id, name, description, is_platform, school_id")
+    .eq("id", sourceId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (!source) return { ok: false, error: "That design is not available." };
+  const isPlatform = Boolean(source.is_platform);
+  if (!isPlatform && source.school_id !== schoolId) {
+    return { ok: false, error: "That design is not available." };
+  }
+
+  const copyName = ((name ?? "").trim() || `${source.name as string} (copy)`).slice(0, 120);
+
+  const { data: created, error } = await db
+    .from("developmental_templates")
+    .insert({
+      school_id: schoolId,
+      source_platform_id: isPlatform ? (source.id as string) : null,
+      name: copyName,
+      description: (source.description as string | null) ?? null,
+      is_active: true,
+      is_platform: false,
+      created_by: actorId,
+    })
+    .select("id")
+    .single();
+
+  if (error || !created) {
+    return { ok: false, error: error?.message ?? "Could not duplicate the template." };
+  }
+
+  const copied = await copyTemplateContent(db, schoolId, sourceId, created.id as string);
+  if (!copied.ok) {
+    await db.from("developmental_templates").delete().eq("id", created.id as string);
+    return { ok: false, error: copied.error };
+  }
+
+  return { ok: true, value: { id: created.id as string } };
+}
+
+/**
+ * Turns a template on or off.
+ *
+ * Deactivating never deletes content or ratings, and never touches a published
+ * card. Classes still assigned to it fall back to the SchoolAid default, which is
+ * the behaviour the product rule asks for.
+ */
+export async function setTemplateActive(
+  db: SupabaseClient,
+  schoolId: string,
+  templateId: string,
+  isActive: boolean,
+): Promise<Saved<{ id: string; is_active: boolean }>> {
+  const { data, error } = await db
+    .from("developmental_templates")
+    .update({ is_active: isActive, updated_at: new Date().toISOString() })
+    .eq("id", templateId)
+    .eq("school_id", schoolId)
+    .eq("is_platform", false)
+    .select("id")
+    .maybeSingle();
+
+  if (error) return { ok: false, error: error.message };
+  if (!data) return { ok: false, error: "Template not found." };
+  return { ok: true, value: { id: data.id as string, is_active: isActive } };
 }
 
 export async function loadRatings(
@@ -525,12 +775,32 @@ export async function listPlatformTemplates(db: SupabaseClient) {
 
   if (!templates?.length) return [];
 
-  const { data: options } = await db
-    .from("developmental_rating_options")
-    .select("template_id, label, display_order")
-    .in("template_id", templates.map((t) => t.id as string))
-    .eq("is_active", true)
-    .order("display_order");
+  const ids = templates.map((t) => t.id as string);
+
+  const [{ data: options }, { data: categories }] = await Promise.all([
+    db
+      .from("developmental_rating_options")
+      .select("id, template_id, label, display_order")
+      .in("template_id", ids)
+      .eq("is_active", true)
+      .order("display_order"),
+    db
+      .from("developmental_categories")
+      .select("id, template_id, name, description, display_order, is_active")
+      .in("template_id", ids)
+      .eq("is_active", true)
+      .order("display_order"),
+  ]);
+
+  const categoryIds = (categories ?? []).map((c) => c.id as string);
+  const { data: statements } = categoryIds.length
+    ? await db
+        .from("developmental_statements")
+        .select("id, category_id, text, display_order, is_active")
+        .in("category_id", categoryIds)
+        .eq("is_active", true)
+        .order("display_order")
+    : { data: [] as Array<Record<string, unknown>> };
 
   return templates.map((t) => ({
     id: t.id as string,
@@ -540,68 +810,37 @@ export async function listPlatformTemplates(db: SupabaseClient) {
     ratings: (options ?? [])
       .filter((o) => o.template_id === t.id)
       .map((o) => o.label as string),
+    rating_options: (options ?? [])
+      .filter((o) => o.template_id === t.id)
+      .map((o) => ({
+        id: o.id as string,
+        label: o.label as string,
+        display_order: Number(o.display_order ?? 0),
+        is_active: true,
+      })),
+    categories: (categories ?? [])
+      .filter((c) => c.template_id === t.id)
+      .map((category) => ({
+        id: category.id as string,
+        name: category.name as string,
+        description: (category.description as string | null) ?? null,
+        display_order: Number(category.display_order ?? 0),
+        is_active: true,
+        statements: (statements ?? [])
+          .filter((statement) => statement.category_id === category.id)
+          .map((statement) => ({
+            id: statement.id as string,
+            text: statement.text as string,
+            display_order: Number(statement.display_order ?? 0),
+            is_active: true,
+          })),
+      })),
   }));
 }
 
-/**
- * Copies a platform design into a school, so the school can edit it without
- * touching the shelf every other school reads from.
- */
-export async function adoptPlatformTemplate(
-  db: SupabaseClient,
-  schoolId: string,
-  actorId: string | null,
-  platformTemplateId: string,
-): Promise<Saved<{ id: string }>> {
-  const { data: source } = await db
-    .from("developmental_templates")
-    .select("id, name, description")
-    .eq("id", platformTemplateId)
-    .eq("is_platform", true)
-    .is("deleted_at", null)
-    .maybeSingle();
-
-  if (!source) return { ok: false, error: "That design is not in the library." };
-
-  const { data: options } = await db
-    .from("developmental_rating_options")
-    .select("label, display_order")
-    .eq("template_id", platformTemplateId)
-    .eq("is_active", true)
-    .order("display_order");
-
-  const { data: created, error } = await db
-    .from("developmental_templates")
-    .insert({
-      school_id: schoolId,
-      name: source.name as string,
-      description: (source.description as string | null) ?? null,
-      is_active: true,
-      is_platform: false,
-      created_by: actorId,
-    })
-    .select("id")
-    .single();
-
-  if (error || !created) {
-    return { ok: false, error: error?.message ?? "Could not add that design." };
-  }
-
-  const rows = (options ?? []).map((o, index) => ({
-    school_id: schoolId,
-    template_id: created.id as string,
-    label: o.label as string,
-    display_order: Number(o.display_order ?? index),
-  }));
-  if (rows.length) {
-    const { error: optionError } = await db
-      .from("developmental_rating_options")
-      .insert(rows);
-    if (optionError) return { ok: false, error: optionError.message };
-  }
-
-  return { ok: true, value: { id: created.id as string } };
-}
+// The adoption logic lives in its own module: the report-card policy resolver
+// imports it, and importing it from this file would create an import cycle.
+export { adoptPlatformTemplate } from "./adopt";
 
 /**
  * Adds a design to the platform shelf. Like the seeded "Early Years" starter, it
@@ -811,6 +1050,10 @@ async function resolveTermDates(
  * The card is frozen here: each student gets their own row with the statement
  * text, the ticked column and the attendance as they are today. Editing the
  * template afterwards changes future cards, never an issued one.
+ *
+ * Republishing does NOT replace the old card. The database function keeps it as
+ * `superseded`, marks it with the correction reason, and inserts the next
+ * publication version. `reason` is required by the API on a correction.
  */
 export async function publishDevelopmental(
   db: SupabaseClient,
@@ -818,15 +1061,34 @@ export async function publishDevelopmental(
   classId: string,
   termId: string,
   actorId: string | null,
-): Promise<Saved<{ students: number }>> {
-  const templateId = await templateIdForClass(db, schoolId, classId);
-  if (!templateId) {
+  reason: string | null = null,
+): Promise<Saved<{ students: number; publicationVersion: number }>> {
+  const resolved = await resolveDevelopmentalTemplateForClass(db, schoolId, classId);
+  if (!resolved) {
     return { ok: false, error: "This class does not use a developmental report card." };
   }
+  const { template, templateId } = resolved;
 
-  const template = await loadTemplate(db, schoolId, templateId);
-  if (!template) {
-    return { ok: false, error: "The template assigned to this class no longer exists." };
+  // A fallback is not a failure, but it should leave a trace: the school may have
+  // assigned a template that is now inactive or gone, and this card is being built
+  // from the default instead. Best effort — never undo the publish for a log row.
+  if (resolved.source === "platform_default") {
+    const { error: auditError } = await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: "developmental_template_fallback",
+      details: {
+        reason: resolved.reason,
+        assigned_template_id: resolved.assignedTemplateId,
+        used_template_id: resolved.templateId,
+        used_template_name: resolved.templateName,
+      },
+    });
+    if (auditError) {
+      console.error("[developmental/publish] fallback not audited:", auditError.message);
+    }
   }
 
   const ratings = template.ratings
@@ -902,95 +1164,187 @@ export async function publishDevelopmental(
     (adminRows ?? []).map((r) => [r.student_id as string, (r.comment as string | null) ?? null]),
   );
 
-  const now = new Date().toISOString();
-  const { data: submission, error: submissionError } = await db
-    .from("developmental_submissions")
-    .upsert(
-      {
-        school_id: schoolId,
-        class_id: classId,
-        term_id: termId,
-        template_id: templateId,
-        status: "published",
-        published_by: actorId,
-        published_at: now,
-        updated_at: now,
-      },
-      { onConflict: "school_id,class_id,term_id" },
-    )
-    .select("id")
-    .single();
-
-  if (submissionError || !submission) {
-    return { ok: false, error: submissionError?.message ?? "Could not publish this class." };
-  }
-
-  // Replace any previous issue for these students so the unique (student, term)
-  // constraint holds when a class is published twice in one term.
-  await db
-    .from("developmental_published_cards")
-    .delete()
-    .eq("school_id", schoolId)
-    .eq("term_id", termId)
-    .in("student_id", studentIds);
-
   const cards = students.map((student) => ({
-    school_id: schoolId,
-    submission_id: submission.id as string,
     student_id: student.id,
-    term_id: termId,
-    class_id: classId,
-    template_name: template.name,
-    ratings: ratings.map((r) => r.label),
-    rows: buildCardRows(template.categories, ratings, valuesByStudent.get(student.id) ?? {}),
+    ratings: ratings.map((rating) => rating.label),
+    rows: buildCardRows(
+      template.categories,
+      ratings,
+      valuesByStudent.get(student.id) ?? {},
+    ),
     attendance: attendanceByStudent.get(student.id) ?? null,
     teacher_remark: teacherByStudent.get(student.id) ?? null,
     principal_remark: adminByStudent.get(student.id) ?? null,
     vacation: dates.vacation,
     resumption: dates.resumption,
-    published_at: now,
   }));
 
-  const { error: cardError } = await db.from("developmental_published_cards").insert(cards);
-  if (cardError) return { ok: false, error: cardError.message };
+  const { data, error } = await db.rpc("issue_developmental_publication", {
+    p_school_id: schoolId,
+    p_class_id: classId,
+    p_term_id: termId,
+    p_template_id: templateId,
+    p_template_name: template.name,
+    p_template_version: template.version ?? null,
+    p_cards: cards,
+    p_reason: reason && reason.trim() ? reason.trim() : null,
+    p_actor: actorId,
+  });
 
-  return { ok: true, value: { students: cards.length } };
+  if (error) return { ok: false, error: error.message };
+  return {
+    ok: true,
+    value: { students: cards.length, publicationVersion: Number(data) },
+  };
 }
 
-/** Withdraws a class's developmental card from students. */
-export async function unpublishDevelopmental(
+/**
+ * Withdraws a class's card from parents WITHOUT deleting it.
+ *
+ * The snapshot becomes `retracted` — still visible to administrators, no longer
+ * visible to parents — and the reason, actor and timestamp are recorded.
+ */
+export async function retractDevelopmental(
   db: SupabaseClient,
   schoolId: string,
   classId: string,
   termId: string,
-): Promise<Saved<{ unpublished: boolean }>> {
-  const { data: submission } = await db
+  actorId: string | null,
+  reason: string,
+): Promise<Saved<{ publicationVersion: number }>> {
+  const { data, error } = await db.rpc("retract_developmental_publication", {
+    p_school_id: schoolId,
+    p_class_id: classId,
+    p_term_id: termId,
+    p_actor: actorId,
+    p_reason: reason.trim(),
+  });
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, value: { publicationVersion: Number(data) } };
+}
+
+/**
+ * A developmental submission is locked to the teacher once it leaves draft:
+ * pending approval, approved, or already published. A returned class is editable
+ * again; so is a retracted one, so a correction can be submitted.
+ */
+export function isDevelopmentalLocked(status: string | null | undefined): boolean {
+  return status === "pending_approval" || status === "approved" || status === "published";
+}
+
+/** Moves a class from draft/returned to the School Admin's approval queue. */
+export async function submitDevelopmentalForApproval(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+): Promise<Saved<{ status: string }>> {
+  const { data: current } = await db
     .from("developmental_submissions")
-    .select("id")
+    .select("status")
     .eq("school_id", schoolId)
     .eq("class_id", classId)
     .eq("term_id", termId)
     .maybeSingle();
 
-  if (!submission) return { ok: true, value: { unpublished: false } };
+  const status = (current?.status as string | null) ?? "draft";
+  if (status === "published") {
+    return { ok: false, error: "This class is already published. Retract it before submitting again." };
+  }
+  if (status === "pending_approval") {
+    return { ok: false, error: "This class is already waiting for approval." };
+  }
+  if (status === "approved") {
+    return { ok: false, error: "This class is already approved and waiting to be published." };
+  }
 
-  await db
-    .from("developmental_published_cards")
-    .delete()
-    .eq("submission_id", submission.id as string);
+  const now = new Date().toISOString();
+  const { error } = await db.from("developmental_submissions").upsert(
+    {
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      status: "pending_approval",
+      submitted_at: now,
+      reviewed_by: null,
+      reviewed_at: null,
+      return_reason: null,
+      updated_at: now,
+    },
+    { onConflict: "school_id,class_id,term_id" },
+  );
+  if (error) return { ok: false, error: error.message };
 
+  if (actorId) {
+    await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: "developmental_submit",
+      details: { previous_status: status },
+    });
+  }
+
+  return { ok: true, value: { status: "pending_approval" } };
+}
+
+/** Approves or returns a submitted class. */
+export async function reviewDevelopmentalSubmission(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+  action: "approve" | "return",
+  reason?: string | null,
+): Promise<Saved<{ status: string }>> {
+  const { data: current } = await db
+    .from("developmental_submissions")
+    .select("status")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+
+  if (current?.status !== "pending_approval") {
+    return { ok: false, error: "Only a submitted class can be approved or returned." };
+  }
+
+  const trimmed = (reason ?? "").trim();
+  if (action === "return" && trimmed.length < 3) {
+    return { ok: false, error: "Give a reason of at least 3 characters when returning a class." };
+  }
+
+  const now = new Date().toISOString();
   const { error } = await db
     .from("developmental_submissions")
     .update({
-      status: "draft",
-      published_by: null,
-      published_at: null,
-      updated_at: new Date().toISOString(),
+      status: action === "approve" ? "approved" : "returned",
+      reviewed_by: actorId,
+      reviewed_at: now,
+      return_reason: action === "return" ? trimmed : null,
+      updated_at: now,
     })
-    .eq("id", submission.id as string);
-
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId);
   if (error) return { ok: false, error: error.message };
-  return { ok: true, value: { unpublished: true } };
+
+  if (actorId) {
+    await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: action === "approve" ? "developmental_approve" : "developmental_return",
+      details: action === "return" ? { reason: trimmed } : null,
+    });
+  }
+
+  return { ok: true, value: { status: action === "approve" ? "approved" : "returned" } };
 }
 
 /** The publish state and fill level of every developmental class this term. */
@@ -1006,8 +1360,17 @@ export async function listDevelopmentalPublishing(
     statements: number;
     students: number;
     rated: number;
-    status: "draft" | "published";
+    status:
+      | "draft"
+      | "returned"
+      | "pending_approval"
+      | "approved"
+      | "published"
+      | "retracted";
+    publication_version: number;
     published_at: string | null;
+    submitted_at: string | null;
+    return_reason: string | null;
   }>;
 }> {
   const { data: term } = await db
@@ -1086,17 +1449,29 @@ export async function listDevelopmentalPublishing(
     studentsByClass.set(key, list);
   }
 
-  const submissionsByClass = new Map<string, { status: string; published_at: string | null }>();
+  const submissionsByClass = new Map<
+    string,
+    {
+      status: string;
+      publication_version: number;
+      published_at: string | null;
+      submitted_at: string | null;
+      return_reason: string | null;
+    }
+  >();
   if (term?.id) {
     const { data: submissions } = await db
       .from("developmental_submissions")
-      .select("class_id, status, published_at")
+      .select("class_id, status, publication_version, published_at, submitted_at, return_reason")
       .eq("school_id", schoolId)
       .eq("term_id", term.id);
     for (const submission of submissions ?? []) {
       submissionsByClass.set(submission.class_id as string, {
         status: submission.status as string,
+        publication_version: Number(submission.publication_version ?? 0),
         published_at: (submission.published_at as string | null) ?? null,
+        submitted_at: (submission.submitted_at as string | null) ?? null,
+        return_reason: (submission.return_reason as string | null) ?? null,
       });
     }
   }
@@ -1136,13 +1511,180 @@ export async function listDevelopmentalPublishing(
           statements: statementCount.get(templateId) ?? 0,
           students: (studentsByClass.get(assignment.class_id) ?? []).length,
           rated: ratedByClass.get(assignment.class_id) ?? 0,
-          status: (submission?.status === "published" ? "published" : "draft") as
+          status: (submission?.status ?? "draft") as
             | "draft"
-            | "published",
+            | "returned"
+            | "pending_approval"
+            | "approved"
+            | "published"
+            | "retracted",
+          publication_version: submission?.publication_version ?? 0,
           published_at: submission?.published_at ?? null,
+          submitted_at: submission?.submitted_at ?? null,
+          return_reason: submission?.return_reason ?? null,
         };
       })
       .sort((a, b) => a.class_name.localeCompare(b.class_name)),
+  };
+}
+
+export type DevelopmentalPublicationVersion = {
+  publication_version: number;
+  status: "active" | "superseded" | "retracted";
+  template_name: string;
+  template_version: number | null;
+  issued_at: string | null;
+  issued_by_name: string | null;
+  correction_reason: string | null;
+  superseded_at: string | null;
+  retracted_at: string | null;
+  retraction_reason: string | null;
+  retracted_by_name: string | null;
+  /** A frozen card from this version, for the admin preview. */
+  preview_card_id: string;
+  students: number;
+};
+
+/**
+ * Every issued version of a class's card for one term, newest first.
+ *
+ * Nothing is reconstructed: each row is the snapshot exactly as it was issued.
+ * Superseded and retracted versions stay here for administrators.
+ */
+export async function listDevelopmentalPublicationHistory(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+): Promise<DevelopmentalPublicationVersion[]> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select(
+      "id, publication_version, status, template_name, template_version, published_at, issued_by, correction_reason, superseded_at, retracted_at, retraction_reason, retracted_by",
+    )
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .order("publication_version", { ascending: false });
+
+  if (!data?.length) return [];
+
+  const userIds = [
+    ...new Set(
+      data
+        .flatMap((row) => [row.issued_by, row.retracted_by])
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const names = new Map<string, string>();
+  if (userIds.length) {
+    const { data: profiles } = await db
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", userIds);
+    for (const profile of profiles ?? []) {
+      names.set(profile.id as string, profile.full_name as string);
+    }
+  }
+
+  const byVersion = new Map<number, DevelopmentalPublicationVersion>();
+  for (const row of data) {
+    const version = Number(row.publication_version);
+    const existing = byVersion.get(version);
+    if (!existing) {
+      byVersion.set(version, {
+        publication_version: version,
+        status: row.status as "active" | "superseded" | "retracted",
+        template_name: row.template_name as string,
+        template_version:
+          row.template_version == null ? null : Number(row.template_version),
+        issued_at: (row.published_at as string | null) ?? null,
+        issued_by_name: row.issued_by ? names.get(row.issued_by as string) ?? null : null,
+        correction_reason: (row.correction_reason as string | null) ?? null,
+        superseded_at: (row.superseded_at as string | null) ?? null,
+        retracted_at: (row.retracted_at as string | null) ?? null,
+        retraction_reason: (row.retraction_reason as string | null) ?? null,
+        retracted_by_name: row.retracted_by
+          ? names.get(row.retracted_by as string) ?? null
+          : null,
+        preview_card_id: row.id as string,
+        students: 1,
+      });
+    } else {
+      existing.students += 1;
+    }
+  }
+
+  return [...byVersion.values()].sort(
+    (a, b) => b.publication_version - a.publication_version,
+  );
+}
+
+export type DevelopmentalPublicationCard = {
+  id: string;
+  class_id: string;
+  student_id: string;
+  template_name: string;
+  template_version: number | null;
+  publication_version: number;
+  status: "active" | "superseded" | "retracted";
+  ratings: string[];
+  rows: CardRow[];
+  attendance: {
+    daysOpened: number | null;
+    daysPresent: number | null;
+    daysAbsent: number | null;
+  } | null;
+  teacher_remark: string | null;
+  principal_remark: string | null;
+  vacation: string | null;
+  resumption: string | null;
+  published_at: string;
+  correction_reason: string | null;
+  retraction_reason: string | null;
+};
+
+/** One frozen card by id, for an administrator viewing an old version. */
+export async function loadDevelopmentalPublicationCard(
+  db: SupabaseClient,
+  schoolId: string,
+  id: string,
+): Promise<DevelopmentalPublicationCard | null> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select(
+      "id, class_id, student_id, template_name, template_version, publication_version, status, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at, correction_reason, retraction_reason",
+    )
+    .eq("id", id)
+    .eq("school_id", schoolId)
+    .maybeSingle();
+
+  if (!data) return null;
+
+  return {
+    id: data.id as string,
+    class_id: data.class_id as string,
+    student_id: data.student_id as string,
+    template_name: data.template_name as string,
+    template_version:
+      data.template_version == null ? null : Number(data.template_version),
+    publication_version: Number(data.publication_version),
+    status: data.status as "active" | "superseded" | "retracted",
+    ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
+    rows: Array.isArray(data.rows) ? (data.rows as CardRow[]) : [],
+    attendance:
+      (data.attendance as {
+        daysOpened: number | null;
+        daysPresent: number | null;
+        daysAbsent: number | null;
+      } | null) ?? null,
+    teacher_remark: (data.teacher_remark as string | null) ?? null,
+    principal_remark: (data.principal_remark as string | null) ?? null,
+    vacation: (data.vacation as string | null) ?? null,
+    resumption: (data.resumption as string | null) ?? null,
+    published_at: data.published_at as string,
+    correction_reason: (data.correction_reason as string | null) ?? null,
+    retraction_reason: (data.retraction_reason as string | null) ?? null,
   };
 }
 
@@ -1154,6 +1696,7 @@ export async function loadPublishedDevelopmentalCard(
 ): Promise<{
   class_id: string;
   template_name: string;
+  template_version: number | null;
   ratings: string[];
   rows: CardRow[];
   attendance: {
@@ -1170,10 +1713,13 @@ export async function loadPublishedDevelopmentalCard(
   const { data } = await db
     .from("developmental_published_cards")
     .select(
-      "class_id, template_name, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at",
+      "class_id, template_name, template_version, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at",
     )
     .eq("student_id", studentId)
     .eq("term_id", termId)
+    .eq("status", "active")
+    .order("publication_version", { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   if (!data) return null;
@@ -1181,6 +1727,7 @@ export async function loadPublishedDevelopmentalCard(
   return {
     class_id: data.class_id as string,
     template_name: data.template_name as string,
+    template_version: (data.template_version as number | null) ?? null,
     ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
     rows: Array.isArray(data.rows) ? (data.rows as CardRow[]) : [],
     attendance:
@@ -1205,6 +1752,7 @@ export async function listPublishedDevelopmentalTermIds(
   const { data } = await db
     .from("developmental_published_cards")
     .select("term_id")
-    .eq("student_id", studentId);
+    .eq("student_id", studentId)
+    .eq("status", "active");
   return new Set((data ?? []).map((row) => row.term_id as string));
 }

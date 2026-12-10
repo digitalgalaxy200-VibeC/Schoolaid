@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getTeacherByProfile, isClassTeacher, getActiveTerm, isLocked } from "@/lib/report-card";
+import { isDevelopmentalLocked } from "@/lib/developmental/service";
 
 export async function POST(request: Request) {
   const { authorized, school_id, userId, all_classes } = await verifyTeacher();
@@ -26,6 +27,21 @@ export async function POST(request: Request) {
     .from("report_card_submissions").select("status").eq("class_id", class_id).eq("term_id", term_id).maybeSingle();
   if (isLocked(submission?.status))
     return NextResponse.json({ error: "Report cards are locked (submitted for approval)" }, { status: 423 });
+
+  // A developmental class uses its own approval chain; check it too, so
+  // attendance/remarks follow the same lock as the ticks.
+  const { data: devSubmission } = await supabase
+    .from("developmental_submissions")
+    .select("status")
+    .eq("school_id", school_id)
+    .eq("class_id", class_id)
+    .eq("term_id", term_id)
+    .maybeSingle();
+  if (isDevelopmentalLocked(devSubmission?.status as string | null))
+    return NextResponse.json(
+      { error: "This class has been submitted. It is locked until the School Admin returns or publishes it." },
+      { status: 423 },
+    );
 
   // Only students currently enrolled in this class (school-scoped) may be written — drop anything else before any write
   const { data: roster } = await supabase.from("students").select("id").eq("school_id", school_id).eq("class_id", class_id);

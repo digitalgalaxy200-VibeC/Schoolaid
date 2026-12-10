@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getActiveTerm } from "@/lib/report-card";
+import { listResolvedReportCardPolicies } from "@/lib/report-card-policy";
 
 export async function GET() {
   const { authorized, school_id } = await verifySchoolAdmin();
@@ -35,15 +36,25 @@ export async function GET() {
   const classIds = Array.from(classMap.keys());
   if (classIds.length === 0) return NextResponse.json({ activeTerm, classes: [] });
 
-  const [{ data: submissions }, { data: studentCounts }] = await Promise.all([
-    supabase
-      .from("report_card_submissions")
-      .select("class_id, status, submitted_by, submitted_at, reviewed_at")
-      .eq("school_id", school_id)
-      .eq("term_id", activeTerm.id)
-      .in("class_id", classIds),
-    supabase.from("students").select("class_id, profiles!inner(is_active)").eq("school_id", school_id).eq("profiles.is_active", true).in("class_id", classIds),
-  ]);
+  const [{ data: submissions }, { data: studentCounts }, { data: devSubmissions }, resolved] =
+    await Promise.all([
+      supabase
+        .from("report_card_submissions")
+        .select("class_id, status, submitted_by, submitted_at, reviewed_at")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("class_id", classIds),
+      supabase.from("students").select("class_id, profiles!inner(is_active)").eq("school_id", school_id).eq("profiles.is_active", true).in("class_id", classIds),
+      supabase
+        .from("developmental_submissions")
+        .select("class_id, status, submitted_at, reviewed_at, publication_version, return_reason")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("class_id", classIds),
+      listResolvedReportCardPolicies(supabase, school_id),
+    ]);
+
+  const formatByClass = new Map(resolved.map((row) => [row.classId, row.format] as const));
 
   const submitterIds = [...new Set((submissions || []).map((s) => s.submitted_by).filter(Boolean))] as string[];
   const submitterNames = new Map<string, string>();
@@ -80,18 +91,51 @@ export async function GET() {
     }
   }
 
+  // A developmental class is "started" when any indicator has been ticked.
+  const devHasData = new Set<string>();
+  if (allStudentIds.length > 0) {
+    const { data: devRatings } = await supabase
+      .from("developmental_ratings")
+      .select("student_id")
+      .eq("school_id", school_id)
+      .eq("term_id", activeTerm.id)
+      .in("student_id", allStudentIds);
+    for (const r of devRatings || []) {
+      const cid = studentIdToClass.get(r.student_id);
+      if (cid) devHasData.add(cid);
+    }
+  }
+
   const classes = classIds.map((id) => {
     const c = classMap.get(id)!;
+    const format = formatByClass.get(id) ?? "academic";
     const sub = (submissions || []).find((s) => s.class_id === id);
-    let status = sub?.status || "draft";
-    if (status === "draft" && !classHasData.has(id)) status = "not_started";
+    const devSub = (devSubmissions || []).find((s) => s.class_id === id);
+    const rawStatus =
+      format === "developmental" ? devSub?.status : sub?.status;
+    let status = rawStatus || "draft";
+    if (
+      status === "draft" &&
+      !(format === "developmental" ? devHasData.has(id) : classHasData.has(id))
+    ) {
+      status = "not_started";
+    }
     return {
       ...c,
+      format,
       studentCount: countMap.get(id) || 0,
       status,
-      submittedAt: sub?.submitted_at || null,
-      submittedBy: sub?.submitted_by ? submitterNames.get(sub.submitted_by) || null : null,
-      reviewedAt: sub?.reviewed_at || null,
+      submittedAt:
+        (format === "developmental" ? devSub?.submitted_at : sub?.submitted_at) || null,
+      submittedBy:
+        format === "developmental"
+          ? null
+          : sub?.submitted_by
+            ? submitterNames.get(sub.submitted_by) || null
+            : null,
+      reviewedAt:
+        (format === "developmental" ? devSub?.reviewed_at : sub?.reviewed_at) || null,
+      returnReason: format === "developmental" ? devSub?.return_reason ?? null : null,
     };
   });
 

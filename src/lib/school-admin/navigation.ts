@@ -110,7 +110,6 @@ export const SECTION_TABS: Record<SectionKey, NavTab[]> = {
     { label: "Sessions & Terms", href: "/school-admin/sessions" },
     { label: "Academic Levels", href: "/school-admin/academic-levels" },
     { label: "Assessment Setup", href: "/school-admin/assessment" },
-    { label: "Report Card Templates", href: "/school-admin/templates" },
     { label: "Card Display", href: "/school-admin/report-cards/settings" },
   ],
 };
@@ -144,7 +143,6 @@ const SETTINGS_PREFIXES = [
   "/school-admin/sessions",
   "/school-admin/academic-levels",
   "/school-admin/assessment",
-  "/school-admin/templates",
 ];
 
 function matchesPrefix(pathname: string, prefix: string): boolean {

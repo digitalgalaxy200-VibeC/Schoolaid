@@ -3,6 +3,8 @@ import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { buildSnapshotPatch } from "@/lib/report-card-snapshot";
+import { resolveDevelopmentalTemplateForClass } from "@/lib/developmental/service";
+import { visibleCategories } from "@/lib/developmental/types";
 
 export async function GET(request: Request, { params }: { params: Promise<{ classId: string }> }) {
   const { authorized, school_id } = await verifySchoolAdmin();
@@ -30,6 +32,66 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     })
     .sort((a, b) => a.name.localeCompare(b.name));
   const studentIds = students.map((s) => s.id);
+
+  // A developmental class is reviewed on its own terms: indicators, ticks,
+  // attendance and the teacher's remark. Same submit/approve/publish chain.
+  const developmental = await resolveDevelopmentalTemplateForClass(
+    supabase,
+    school_id,
+    classId,
+  );
+  if (developmental) {
+    const [ratingsRes, attendanceRes, commentsRes, submissionRes, schoolRes] = await Promise.all([
+      supabase
+        .from("developmental_ratings")
+        .select("student_id, statement_id, rating_option_id")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("student_id", studentIds),
+      supabase
+        .from("attendance_records")
+        .select("student_id, days_school_opened, days_present, days_absent")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("student_id", studentIds),
+      supabase
+        .from("teacher_comments")
+        .select("student_id, comment")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("student_id", studentIds),
+      supabase
+        .from("developmental_submissions")
+        .select("status, publication_version, submitted_at, reviewed_at, return_reason, published_at")
+        .eq("school_id", school_id)
+        .eq("class_id", classId)
+        .eq("term_id", activeTerm.id)
+        .maybeSingle(),
+      supabase
+        .from("schools")
+        .select("name, logo_url, address, email, phone, motto")
+        .eq("id", school_id)
+        .single(),
+    ]);
+
+    return NextResponse.json({
+      kind: "developmental",
+      class: { id: cls.id, name: cls.name, grade: cls.grade_level },
+      activeTerm,
+      students,
+      template: {
+        id: developmental.template.id,
+        name: developmental.template.name,
+        categories: visibleCategories(developmental.template.categories),
+        ratings: developmental.template.ratings.filter((r) => r.is_active !== false),
+      },
+      ratings: ratingsRes.data || [],
+      attendance: attendanceRes.data || [],
+      comments: commentsRes.data || [],
+      submission: submissionRes.data || { status: "draft" },
+      school: schoolRes.data || null,
+    });
+  }
 
   const { data: classSubjects } = await supabase
     .from("class_subjects")

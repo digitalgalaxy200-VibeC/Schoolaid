@@ -38,20 +38,22 @@ describe("parseTemplateInput", () => {
     ]);
   });
 
-  it("accepts exactly twelve active statements — the whole point of the card", () => {
-    expect(parseTemplateInput(template(12)).ok).toBe(true);
+  it("accepts exactly MAX_STATEMENTS active statements — the whole point of the card", () => {
+    expect(parseTemplateInput(template(MAX_STATEMENTS)).ok).toBe(true);
   });
 
-  it("rejects a thirteenth active statement", () => {
-    const result = parseTemplateInput(template(13));
+  it("rejects one more than the statement cap", () => {
+    const result = parseTemplateInput(template(MAX_STATEMENTS + 1));
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.join(" ")).toContain("at most 12");
+    expect(result.errors.join(" ")).toContain(`at most ${MAX_STATEMENTS}`);
   });
 
-  it("does not count deactivated statements against the twelve", () => {
-    // 12 active + 4 parked = 16 rows stored, 12 printed.
-    expect(parseTemplateInput(template(16, { active: 12 })).ok).toBe(true);
+  it("does not count deactivated statements against the cap", () => {
+    // MAX_STATEMENTS active + 4 parked: the parked rows are stored, not printed.
+    expect(
+      parseTemplateInput(template(MAX_STATEMENTS + 4, { active: MAX_STATEMENTS })).ok,
+    ).toBe(true);
   });
 
   it("requires a name", () => {
@@ -168,7 +170,7 @@ describe("buildCardRows", () => {
         name: "Long",
         display_order: 0,
         is_active: true,
-        statements: Array.from({ length: 12 }).map((_, i) => ({
+        statements: Array.from({ length: MAX_STATEMENTS }).map((_, i) => ({
           id: `m${i}`,
           text: `S${i}`,
           display_order: i,

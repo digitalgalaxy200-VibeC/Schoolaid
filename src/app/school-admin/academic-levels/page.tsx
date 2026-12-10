@@ -130,21 +130,38 @@ export default function AcademicLevelsPage() {
             className="w-full px-3 py-2.5 border border-border-strong rounded-sm text-body" />
 
           <div>
-            <p className="text-caption font-semibold text-text-muted mb-2">
+            <p className="text-caption font-semibold text-text-muted mb-1">
               Classes in this level
               <span className="ml-2 font-normal">({selectedClasses.length} selected)</span>
+            </p>
+            <p className="text-caption text-text-muted mb-2">
+              A class can belong to only one level. Classes already in another level are shown
+              disabled — remove them from that level first.
             </p>
             <div className="grid grid-cols-2 tablet:grid-cols-3 gap-2 max-h-60 overflow-y-auto">
               {classes.map((c: any) => {
                 const assignedTo = levels.find(l => l.classes?.some(cls => cls.id === c.id));
-                const isOtherLevel = assignedTo && (!editId || assignedTo.id !== editId);
+                const isOtherLevel = !!assignedTo && (!editId || assignedTo.id !== editId);
                 return (
-                  <label key={c.id} className={`flex items-center gap-2 text-small cursor-pointer p-1.5 rounded ${selectedClasses.includes(c.id) ? "bg-primary-light" : ""}`}>
-                    <input type="checkbox" checked={selectedClasses.includes(c.id)} onChange={() => tglClass(c.id)} />
+                  <label
+                    key={c.id}
+                    className={`flex items-center gap-2 text-small p-1.5 rounded ${
+                      isOtherLevel ? "opacity-60 cursor-not-allowed" : "cursor-pointer"
+                    } ${selectedClasses.includes(c.id) ? "bg-primary-light" : ""}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedClasses.includes(c.id)}
+                      onChange={() => tglClass(c.id)}
+                      disabled={isOtherLevel}
+                    />
                     <span className="flex-1 truncate">{c.name}</span>
                     {isOtherLevel && (
-                      <span className="text-[10px] text-warning shrink-0" title={`Currently in ${assignedTo.name}`}>
-                        ({assignedTo.name})
+                      <span
+                        className="text-[10px] text-warning shrink-0"
+                        title={`Already in ${assignedTo.name}. Remove it from that level first.`}
+                      >
+                        Already in {assignedTo.name}
                       </span>
                     )}
                   </label>

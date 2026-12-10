@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { listTemplates, saveTemplate, adoptPlatformTemplate } from "@/lib/developmental/service";
+import { listTemplates, saveTemplate, adoptPlatformTemplate, duplicateTemplate } from "@/lib/developmental/service";
 import { parseTemplateInput } from "@/lib/developmental/validate";
 
 /**
@@ -29,6 +29,29 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null);
+
+  // "Duplicate": always a NEW school-owned copy of a template the school can see
+  // (the platform default or one of its own). Unlike the adopt path below, two
+  // duplicates of the same source are two independent templates.
+  const duplicateId =
+    body && typeof (body as { duplicate_id?: unknown }).duplicate_id === "string"
+      ? ((body as { duplicate_id: string }).duplicate_id)
+      : null;
+  if (duplicateId) {
+    const requestedName =
+      body && typeof (body as { name?: unknown }).name === "string"
+        ? ((body as { name: string }).name)
+        : undefined;
+    const duplicated = await duplicateTemplate(
+      getServiceClient(),
+      school_id,
+      userId ?? null,
+      duplicateId,
+      requestedName,
+    );
+    if (!duplicated.ok) return NextResponse.json({ error: duplicated.error }, { status: 400 });
+    return NextResponse.json({ id: duplicated.value.id }, { status: 201 });
+  }
 
   // "Add the Early Years design": copy the platform starter into this school, so
   // the school owns and edits it while the shelf it came from stays untouched.

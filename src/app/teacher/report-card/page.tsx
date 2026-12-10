@@ -4,6 +4,7 @@ import { Badge, Button, Card } from "@/components/ui";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { StudentEditor } from "./StudentEditor";
 import { PreviewModal } from "./PreviewModal";
+import { DevelopmentalClassView } from "./DevelopmentalClassView";
 import {
   Student, Subject, GradingRow, Trait, ScoreRow, AttendanceDraft,
   studentSummary, computePositions,
@@ -12,7 +13,7 @@ import { saveDraft, loadDraft, clearDraft } from "./draft";
 import { formatDateTime } from "@/lib/dates";
 import type { ReportCardData } from "@/lib/types/report-card";
 
-type ClassInfo = { id: string; name: string; grade: string; role: string; status: string };
+type ClassInfo = { id: string; name: string; grade: string; role: string; status: string; report_format?: "academic" | "developmental" };
 type Term = { id: string; name: string; session_name: string } | null;
 
 const STATUS_BADGE: Record<string, { variant: "draft" | "warning" | "success" | "error" | "info"; label: string }> = {
@@ -43,6 +44,10 @@ export default function PrepareReportCardPage() {
   const [term, setTerm] = useState<Term>(null);
   const [classId, setClassId] = useState("");
   const [loadingClass, setLoadingClass] = useState(false);
+  // What card the selected class resolves to. A developmental class does not
+  // get the academic sheet or its preview — that is the whole point of the
+  // assignment on the designs screen.
+  const [reportFormat, setReportFormat] = useState<"academic" | "developmental">("academic");
 
   // class data
   const [students, setStudents] = useState<Student[]>([]);
@@ -139,6 +144,7 @@ export default function PrepareReportCardPage() {
   const loadClass = useCallback(async (cid: string) => {
     setLoadingClass(true);
     setClassId(cid);
+    setReportFormat("academic");
     const res = await fetch(`/api/teacher/report-card/class-data?class_id=${cid}`);
     if (!res.ok) {
       setMsg({ type: "error", text: (await res.json()).error || "Failed to load class" });
@@ -159,6 +165,7 @@ export default function PrepareReportCardPage() {
     setSettings(d.settings || null);
     setDesign(d.design || null);
     setSchool(d.school || null);
+    setReportFormat(d.report_format === "developmental" ? "developmental" : "academic");
     if (d.lastAudit) {
       const who = (Array.isArray(d.lastAudit.profiles) ? d.lastAudit.profiles[0] : d.lastAudit.profiles)?.full_name || "";
       setLastSaved(`Last saved by ${who} — ${formatDateTime(d.lastAudit.created_at)}`);
@@ -550,12 +557,34 @@ export default function PrepareReportCardPage() {
                   <span className="font-bold">{c.name}</span>
                   <Badge variant={b.variant}>{b.label}</Badge>
                 </div>
-                <p className="text-caption text-text-muted mt-1">{c.grade}{c.role === "primary" ? " · Form Teacher" : ""}</p>
+                <p className="text-caption text-text-muted mt-1">
+                  {c.grade}
+                  {c.role === "primary" ? " · Form Teacher" : ""}
+                  {c.report_format === "developmental" ? " · Early Years (developmental)" : ""}
+                </p>
               </button>
             );
           })}
         </div>
         {msg && <p className={`text-small ${msg.type === "error" ? "text-error" : "text-success"}`}>{msg.text}</p>}
+      </div>
+    );
+
+  // phase === "class" — the developmental class gets the same shell, with its
+  // own editor and preview instead of the academic sheet.
+  if (phase === "class" && reportFormat === "developmental")
+    return (
+      <div className="space-y-4">
+        <DevelopmentalClassView
+          classId={classId}
+          className={currentClass?.name ?? "Class"}
+          termLabel={termLabel}
+          school={school}
+          onBack={() => {
+            setPhase("select");
+            setClassId("");
+          }}
+        />
       </div>
     );
 

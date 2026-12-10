@@ -9,6 +9,7 @@ import {
   developmentalPreviewData,
 } from "@/components/report-card/preview-data";
 import type { ReportCardDesign } from "@/lib/types/report-card";
+import type { CardRow } from "@/lib/developmental/types";
 
 /**
  * Full-size design preview with a PDF download.
@@ -25,9 +26,11 @@ type Props = {
   name: string;
   design?: ReportCardDesign | null;
   ratings?: string[];
+  /** The actual rows to print, when a caller has them. */
+  rows?: CardRow[];
 };
 
-export function DesignPreviewModal({ open, onClose, kind, name, design, ratings }: Props) {
+export function DesignPreviewModal({ open, onClose, kind, name, design, ratings, rows }: Props) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
 
@@ -81,7 +84,7 @@ export function DesignPreviewModal({ open, onClose, kind, name, design, ratings 
             {kind === "academic" ? (
               <ReportCardUI data={{ ...ACADEMIC_PREVIEW, design: design ?? null }} />
             ) : (
-              <DevelopmentalCard data={developmentalPreviewData(name, ratings ?? [])} />
+              <DevelopmentalCard data={developmentalPreviewData(name, ratings ?? [], rows)} />
             )}
           </div>
         </div>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getTeacherByProfile, isClassTeacher, getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
+import { resolveDevelopmentalTemplateForClass } from "@/lib/developmental/service";
 
 export async function GET(request: Request) {
   const { authorized, school_id, userId, all_classes } = await verifyTeacher();
@@ -52,7 +53,7 @@ export async function GET(request: Request) {
   const termId = activeTerm.id;
 
   // Scores, traits, attendance, comments (in parallel)
-  const [scoresRes, psychoRes, affRes, attendRes, commentsRes, submissionRes, schoolRes, settingsRes, lastAuditRes] = await Promise.all([
+  const [scoresRes, psychoRes, affRes, attendRes, commentsRes, submissionRes, schoolRes, settingsRes, lastAuditRes, developmental] = await Promise.all([
     supabase.from("student_scores").select("*").eq("school_id", school_id).eq("term_id", termId).in("student_id", students.map(s => s.id)),
     supabase.from("psychomotor_scores").select("*").eq("school_id", school_id).eq("term_id", termId).in("student_id", students.map(s => s.id)),
     supabase.from("affective_scores").select("*").eq("school_id", school_id).eq("term_id", termId).in("student_id", students.map(s => s.id)),
@@ -62,6 +63,10 @@ export async function GET(request: Request) {
     supabase.from("schools").select("name, logo_url, address, email, phone, motto").eq("id", school_id).single(),
     supabase.from("report_card_settings").select("*").eq("school_id", school_id).maybeSingle(),
     supabase.from("report_card_audit_logs").select("action, created_at, profiles(full_name)").eq("class_id", classId).eq("term_id", termId).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    // THE ENFORCEMENT POINT: what card this class actually resolves to, after
+    // section/class policy and the SchoolAid fallback. The teacher screen must
+    // not offer an academic sheet (or preview) when this is developmental.
+    resolveDevelopmentalTemplateForClass(supabase, school_id, classId),
   ]);
 
   return NextResponse.json({
@@ -81,6 +86,10 @@ export async function GET(request: Request) {
     settings: settingsRes.data || null,
     design,
     lastAudit: lastAuditRes.data || null,
+    report_format: developmental ? "developmental" : "academic",
+    developmental_template: developmental
+      ? { id: developmental.templateId, name: developmental.templateName }
+      : null,
   });
 }
 

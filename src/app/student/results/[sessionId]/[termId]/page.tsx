@@ -73,11 +73,13 @@ interface DevReport {
     motto?: string | null;
     address?: string | null;
     phone?: string | null;
+    email?: string | null;
   };
   student: {
     name: string;
     admission_number?: string;
     photo_url?: string | null;
+    gender?: string | null;
     class_name?: string;
   };
   session: string;
@@ -229,6 +231,7 @@ export default function ReportCardPage() {
         motto: dev.school.motto ?? null,
         address: dev.school.address ?? null,
         phone: dev.school.phone ?? null,
+        email: dev.school.email ?? null,
       },
       student: {
         name: dev.student.name || user.full_name || "Student",
@@ -236,6 +239,8 @@ export default function ReportCardPage() {
         term: dev.term || "Term",
         session: dev.session || "Session",
         photo_url: dev.student.photo_url ?? null,
+        admission_no: dev.student.admission_number ?? null,
+        gender: dev.student.gender ?? null,
       },
       attendance: dev.attendance ?? { daysOpened: null, daysPresent: null, daysAbsent: null },
       vacation: dev.vacation,

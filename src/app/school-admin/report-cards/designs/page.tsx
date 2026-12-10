@@ -15,6 +15,9 @@ import { Badge, Button, Card, toast } from "@/components/ui";
 type FormatChoice = "" | "academic" | "developmental";
 type PolicyFormat = "academic" | "developmental";
 
+/** Sentinel for "use the SchoolAid default" — the server adopts it for the school. */
+const DEFAULT_DESIGN = "__schoolaid_default__";
+
 type AcademicDesign = { id: string; name: string; status: string };
 type DevelopmentalDesign = { id: string; name: string };
 type SectionClass = { id: string; name: string; grade_level: string | null };
@@ -54,6 +57,24 @@ type ApiData = {
   resolved: ResolvedRow[];
 };
 
+type DesignSection = {
+  section_key: string;
+  label: string;
+  display_order: number;
+  is_enabled: boolean;
+};
+
+type SectionEdit = { enabled: boolean; label: string };
+
+/** What a design looks like before any school override. */
+function defaultsFrom(sections: DesignSection[]): Record<string, SectionEdit> {
+  const edits: Record<string, SectionEdit> = {};
+  for (const section of sections) {
+    edits[section.section_key] = { enabled: section.is_enabled, label: section.label };
+  }
+  return edits;
+}
+
 const designIdFor = (policy: PolicyRow | null | undefined): string => {
   if (!policy) return "";
   return policy.format === "academic"
@@ -87,6 +108,12 @@ export default function ReportCardDesignsPage() {
   const [schoolDesign, setSchoolDesign] = useState("");
   const [sectionFormat, setSectionFormat] = useState<Record<string, FormatChoice>>({});
   const [sectionDesign, setSectionDesign] = useState<Record<string, string>>({});
+
+  const [appearanceDesignId, setAppearanceDesignId] = useState("");
+  const [appearanceSections, setAppearanceSections] = useState<DesignSection[]>([]);
+  const [appearanceEdits, setAppearanceEdits] = useState<Record<string, SectionEdit>>({});
+  const [appearanceLoading, setAppearanceLoading] = useState(false);
+  const [appearanceSaving, setAppearanceSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -167,7 +194,10 @@ export default function ReportCardDesignsPage() {
       scope: "school",
       format: schoolFormat,
       academic_template_id: schoolFormat === "academic" ? schoolDesign : null,
-      developmental_template_id: schoolFormat === "developmental" ? schoolDesign : null,
+      developmental_template_id:
+        schoolFormat === "developmental" && schoolDesign !== DEFAULT_DESIGN
+          ? schoolDesign
+          : null,
     });
   };
 
@@ -182,7 +212,8 @@ export default function ReportCardDesignsPage() {
       academic_level_id: sectionId,
       format,
       academic_template_id: format === "academic" ? design : null,
-      developmental_template_id: format === "developmental" ? design : null,
+      developmental_template_id:
+        format === "developmental" && design !== DEFAULT_DESIGN ? design : null,
     });
   };
 
@@ -205,8 +236,82 @@ export default function ReportCardDesignsPage() {
       class_id: classId,
       format,
       academic_template_id: format === "academic" ? designId : null,
-      developmental_template_id: format === "developmental" ? designId : null,
+      developmental_template_id:
+        format === "developmental" && designId !== DEFAULT_DESIGN ? designId : null,
     });
+  };
+
+  const loadAppearance = useCallback(async (designId: string) => {
+    setAppearanceDesignId(designId);
+    setAppearanceSections([]);
+    setAppearanceEdits({});
+    if (!designId) return;
+
+    setAppearanceLoading(true);
+    try {
+      const res = await fetch(
+        `/api/school-admin/report-card-sections?template_id=${encodeURIComponent(designId)}`,
+      );
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        sections?: DesignSection[];
+        configs?: { section_key: string; is_enabled: boolean; custom_label: string | null }[];
+      };
+      if (!res.ok) {
+        toast.error(body.error || "Could not load the card sections");
+        return;
+      }
+
+      const sections = body.sections ?? [];
+      const saved = body.configs ?? [];
+      const edits: Record<string, SectionEdit> = {};
+      for (const section of sections) {
+        const override = saved.find((row) => row.section_key === section.section_key);
+        edits[section.section_key] = {
+          enabled: override ? override.is_enabled : section.is_enabled,
+          label: override?.custom_label || section.label,
+        };
+      }
+      setAppearanceSections(sections);
+      setAppearanceEdits(edits);
+    } finally {
+      setAppearanceLoading(false);
+    }
+  }, []);
+
+  const saveAppearance = async (overrides?: Record<string, SectionEdit>) => {
+    if (!appearanceDesignId) return;
+    const edits = overrides ?? appearanceEdits;
+    const configs = appearanceSections.map((section) => ({
+      section_key: section.section_key,
+      is_enabled: edits[section.section_key]?.enabled ?? section.is_enabled,
+      custom_label: edits[section.section_key]?.label ?? section.label,
+    }));
+
+    setAppearanceSaving(true);
+    try {
+      const res = await fetch("/api/school-admin/report-card-sections", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ template_id: appearanceDesignId, configs }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(body.error || "Could not save the card sections");
+        return;
+      }
+      toast.success("Card sections saved");
+      await loadAppearance(appearanceDesignId);
+    } finally {
+      setAppearanceSaving(false);
+    }
+  };
+
+  const resetAppearance = () => {
+    if (!appearanceDesignId) return;
+    const defaults = defaultsFrom(appearanceSections);
+    setAppearanceEdits(defaults);
+    void saveAppearance(defaults);
   };
 
   const designName = useMemo(() => {
@@ -226,12 +331,18 @@ export default function ReportCardDesignsPage() {
   const academicDesigns = data?.academicDesigns ?? [];
   const developmentalDesigns = data?.developmentalDesigns ?? [];
 
-  const designOptions = (format: FormatChoice) =>
-    format === "academic"
-      ? academicDesigns.map((design) => ({ id: design.id, name: design.name }))
-      : format === "developmental"
-        ? developmentalDesigns.map((design) => ({ id: design.id, name: design.name }))
-        : [];
+  const designOptions = (format: FormatChoice) => {
+    if (format === "academic") {
+      return academicDesigns.map((design) => ({ id: design.id, name: design.name }));
+    }
+    if (format === "developmental") {
+      return [
+        { id: DEFAULT_DESIGN, name: "SchoolAid default (recommended)" },
+        ...developmentalDesigns.map((design) => ({ id: design.id, name: design.name })),
+      ];
+    }
+    return [];
+  };
 
   const renderClassRow = (cls: SectionClass) => {
     const classPolicy = data?.classPolicies.find((p) => p.class_id === cls.id) ?? null;
@@ -262,9 +373,9 @@ export default function ReportCardDesignsPage() {
           disabled={busy === `class:${cls.id}`}
           className="px-3 h-11 border border-border rounded-lg bg-surface text-small"
         >
-          <option value="">Inherit from section</option>
+          <option value="">Same as the section</option>
           {academicDesigns.length > 0 && (
-            <optgroup label="Academic">
+            <optgroup label="Standard academic">
               {academicDesigns.map((design) => (
                 <option key={design.id} value={`academic::${design.id}`}>
                   {design.name}
@@ -273,13 +384,17 @@ export default function ReportCardDesignsPage() {
             </optgroup>
           )}
           {developmentalDesigns.length > 0 && (
-            <optgroup label="Developmental">
+            <optgroup label="Early Years (developmental)">
+              <option value={`developmental::${DEFAULT_DESIGN}`}>SchoolAid default</option>
               {developmentalDesigns.map((design) => (
                 <option key={design.id} value={`developmental::${design.id}`}>
                   {design.name}
                 </option>
               ))}
             </optgroup>
+          )}
+          {developmentalDesigns.length === 0 && (
+            <option value={`developmental::${DEFAULT_DESIGN}`}>SchoolAid default</option>
           )}
         </select>
       </li>
@@ -301,10 +416,23 @@ export default function ReportCardDesignsPage() {
         </Link>
         <h1 className="text-h1 font-bold text-text-primary mt-1">Report card designs</h1>
         <p className="text-body text-text-secondary mt-1">
-          Assign a design to a section and its classes inherit it. A class can override its
-          section.
+          Choose the report card each group of classes uses. Early Years classes use the
+          developmental card; every other class uses the standard academic card.
         </p>
       </div>
+
+      <Card variant="default" className="space-y-2">
+        <p className="text-small font-semibold text-text-primary">How it works</p>
+        <p className="text-small text-text-secondary">
+          Early Years classes use the developmental card — the teacher ticks Always,
+          Sometimes, Never or Not Observed. All other classes use the standard academic card
+          with subjects and marks.
+        </p>
+        <p className="text-small text-text-secondary">
+          Choose a section to set the card for all its classes. Use a class override only when
+          one class is different.
+        </p>
+      </Card>
 
       {data && !data.tableReady && (
         <Card variant="default" className="border-warning bg-warning-bg">
@@ -318,7 +446,7 @@ export default function ReportCardDesignsPage() {
         <div>
           <h2 className="text-h3 font-semibold">School default</h2>
           <p className="text-caption text-text-muted">
-            Used by any class with no section or class policy.
+            The card used by any class that has no choice of its own.
           </p>
         </div>
         <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
@@ -327,14 +455,15 @@ export default function ReportCardDesignsPage() {
             <select
               value={schoolFormat}
               onChange={(e) => {
-                setSchoolFormat(e.target.value as FormatChoice);
-                setSchoolDesign("");
+                const next = e.target.value as FormatChoice;
+                setSchoolFormat(next);
+                setSchoolDesign(next === "developmental" ? DEFAULT_DESIGN : "");
               }}
               className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface text-small"
             >
-              <option value="">None</option>
-              <option value="academic">Academic</option>
-              <option value="developmental">Developmental</option>
+              <option value="">No school default</option>
+              <option value="academic">Standard academic</option>
+              <option value="developmental">Early Years (developmental)</option>
             </select>
           </label>
           {schoolFormat !== "" && (
@@ -389,17 +518,21 @@ export default function ReportCardDesignsPage() {
                 <select
                   value={format}
                   onChange={(e) => {
+                    const next = e.target.value as FormatChoice;
                     setSectionFormat((prev) => ({
                       ...prev,
-                      [section.id]: e.target.value as FormatChoice,
+                      [section.id]: next,
                     }));
-                    setSectionDesign((prev) => ({ ...prev, [section.id]: "" }));
+                    setSectionDesign((prev) => ({
+                      ...prev,
+                      [section.id]: next === "developmental" ? DEFAULT_DESIGN : "",
+                    }));
                   }}
                   className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface text-small"
                 >
-                  <option value="">Inherit school default</option>
-                  <option value="academic">Academic</option>
-                  <option value="developmental">Developmental</option>
+                  <option value="">Same as school default</option>
+                  <option value="academic">Standard academic</option>
+                  <option value="developmental">Early Years (developmental)</option>
                 </select>
               </label>
               {format !== "" && (
@@ -468,6 +601,99 @@ export default function ReportCardDesignsPage() {
           <ul className="divide-y divide-border">
             {(data?.unassignedClasses ?? []).map(renderClassRow)}
           </ul>
+        </Card>
+      )}
+
+      {academicDesigns.length > 0 && (
+        <Card variant="default" className="space-y-4">
+          <div>
+            <h2 className="text-h3 font-semibold">Sections on the academic card</h2>
+            <p className="text-caption text-text-muted">
+              Pick an academic design to hide a section or rename its heading. Only classes
+              using that design see the change. Other designs keep their own.
+            </p>
+          </div>
+
+          <label className="block text-small font-medium text-text-secondary">
+            Design
+            <select
+              value={appearanceDesignId}
+              onChange={(e) => void loadAppearance(e.target.value)}
+              className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface text-small"
+            >
+              <option value="">Select a design</option>
+              {academicDesigns.map((design) => (
+                <option key={design.id} value={design.id}>
+                  {design.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          {appearanceLoading && (
+            <p className="text-small text-text-muted">Loading sections…</p>
+          )}
+
+          {!appearanceLoading && appearanceDesignId && appearanceSections.length === 0 && (
+            <p className="text-small text-text-muted">
+              This design has no sections defined yet.
+            </p>
+          )}
+
+          {!appearanceLoading && appearanceSections.length > 0 && (
+            <>
+              <ul className="divide-y divide-border">
+                {appearanceSections.map((section) => {
+                  const edit = appearanceEdits[section.section_key] ?? {
+                    enabled: section.is_enabled,
+                    label: section.label,
+                  };
+                  return (
+                    <li
+                      key={section.section_key}
+                      className="flex flex-wrap items-center gap-3 py-3"
+                    >
+                      <label className="flex items-center gap-2 text-small min-w-50">
+                        <input
+                          type="checkbox"
+                          checked={edit.enabled}
+                          onChange={(e) =>
+                            setAppearanceEdits((prev) => ({
+                              ...prev,
+                              [section.section_key]: { ...edit, enabled: e.target.checked },
+                            }))
+                          }
+                          className="w-4 h-4"
+                        />
+                        <span>{section.label}</span>
+                      </label>
+                      <input
+                        value={edit.label}
+                        onChange={(e) =>
+                          setAppearanceEdits((prev) => ({
+                            ...prev,
+                            [section.section_key]: { ...edit, label: e.target.value },
+                          }))
+                        }
+                        disabled={!edit.enabled}
+                        placeholder={section.label}
+                        aria-label={`Heading for ${section.label}`}
+                        className="flex-1 min-w-45 px-3 h-11 border border-border rounded-lg bg-surface text-small disabled:opacity-50"
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-wrap gap-2 justify-end">
+                <Button variant="ghost" onClick={resetAppearance} disabled={appearanceSaving}>
+                  Use design defaults
+                </Button>
+                <Button onClick={() => void saveAppearance()} loading={appearanceSaving}>
+                  Save sections
+                </Button>
+              </div>
+            </>
+          )}
         </Card>
       )}
     </div>

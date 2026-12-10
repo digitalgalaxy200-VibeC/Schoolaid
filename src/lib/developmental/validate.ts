@@ -26,9 +26,9 @@ const text = (value: unknown): string => (typeof value === "string" ? value.trim
  * in one transaction, so a half-valid payload can never be stored.
  *
  * The rules that matter:
- *   - twelve ACTIVE statements, no more. Deactivated ones are hidden from the
- *     card and do not count, so a school can park an old statement without
- *     deleting it and still add a new one.
+ *   - the MAX_STATEMENTS cap of ACTIVE statements, no more. Deactivated ones are
+ *     hidden from the card and do not count, so a school can park an old
+ *     statement without deleting it and still add a new one.
  *   - at least two rating columns and at most six, with distinct labels.
  *   - every active category needs at least one statement, because a heading with
  *     no rows under it is a printing artefact, not an assessment.
