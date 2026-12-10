@@ -61,13 +61,26 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
   const sectionLabel = (key: string, fallback: string) =>
     sectionConfig.get(key)?.label || fallback;
 
-  // If subjects exceed ~16, we shrink padding aggressively
+  // The table owns the whole middle of the card, so its density is driven by
+  // how many rows it has to hold rather than by leftover padding. Dense classes
+  // are the ones that used to be squeezed down to 9px; sparse ones stay roomy.
   const totalSubjects = data.academic.subjects.length;
-  // Dynamic row padding to prevent the table looking empty for small subject lists
-  const rowH = totalSubjects <= 8 ? "10px 8px" : 
-               totalSubjects <= 12 ? "8px 8px" : 
-               totalSubjects <= 15 ? "4px 8px" : "2px 4px";
-  const rowFontSize = totalSubjects > 15 ? "9px" : "10px";
+  const density =
+    totalSubjects <= 16
+      ? { rowFontSize: "13px", rowPad: "8px 8px", headFontSize: "11px" }
+      : totalSubjects <= 20
+        ? { rowFontSize: "12.5px", rowPad: "6px 8px", headFontSize: "11px" }
+        : totalSubjects <= 24
+          ? { rowFontSize: "11.5px", rowPad: "5px 6px", headFontSize: "10px" }
+          : totalSubjects <= 28
+            ? { rowFontSize: "11px", rowPad: "4px 6px", headFontSize: "10px" }
+            : { rowFontSize: "10px", rowPad: "3px 6px", headFontSize: "10px" };
+  const rowH = density.rowPad;
+  const rowFontSize = density.rowFontSize;
+  // Let the table grow into the free space, but never past a sensible row
+  // height: a class with five subjects gets a gap below the table rather than
+  // five enormous rows. 28px is the header row.
+  const tableMaxHeight = totalSubjects * 52 + 28;
 
   const s = data.settings || {
     show_position: true,
@@ -192,7 +205,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Core Info */}
           <div style={{ flex: 1, display: "grid", gridTemplateColumns: "2.5fr 1fr 1fr", gap: "8px" }}>
             <div>
-              <span style={{ color: C.primaryBlue, fontSize: "7px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>NAME OF STUDENT</span>
+              <span style={{ color: C.primaryBlue, fontSize: "8px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>NAME OF STUDENT</span>
               <strong style={{ fontSize: "14px", color: C.primaryBlue, fontWeight: 900, textTransform: "uppercase", display: "block", lineHeight: 1.1, marginTop: "2px" }}>
                 {data.student.name}
               </strong>
@@ -200,14 +213,14 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
             </div>
             
             <div>
-              <span style={{ color: C.primaryBlue, fontSize: "7px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>LEVEL / CLASS</span>
+              <span style={{ color: C.primaryBlue, fontSize: "8px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>LEVEL / CLASS</span>
               <strong style={{ fontSize: "11px", color: C.textBlack, fontWeight: 800, marginTop: "2px", display: "block" }}>{data.classInfo.className}</strong>
             </div>
 
             <div>
               {s.show_gender && (
                 <>
-                  <span style={{ color: C.primaryBlue, fontSize: "7px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>GENDER</span>
+                  <span style={{ color: C.primaryBlue, fontSize: "8px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>GENDER</span>
                   <strong style={{ fontSize: "11px", color: C.textBlack, fontWeight: 800, marginTop: "2px", display: "block", textTransform: "capitalize" }}>{data.student.gender || "—"}</strong>
                 </>
               )}
@@ -217,7 +230,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Average */}
           {s.show_average && (
             <div style={{ textAlign: "right", paddingLeft: "12px" }}>
-              <span style={{ color: C.primaryBlue, fontSize: "7px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>AVERAGE</span>
+              <span style={{ color: C.primaryBlue, fontSize: "8px", textTransform: "uppercase", fontWeight: 700, display: "block" }}>AVERAGE</span>
               <strong style={{ fontSize: "28px", color: C.primaryBlue, fontWeight: 900, display: "block", lineHeight: 1 }}>{data.academic.average.toFixed(1)}%</strong>
             </div>
           )}
@@ -228,11 +241,11 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Box 1: Marks */}
           <div style={{ background: C.primaryBlue, borderRadius: "6px", padding: "6px 8px", color: C.onPrimary, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "7px", fontWeight: 700 }}>TOTAL MARKS<br/>OBTAINED</span>
+              <span style={{ fontSize: "8px", fontWeight: 700 }}>TOTAL MARKS<br/>OBTAINED</span>
               <span style={{ fontSize: "14px", fontWeight: 800 }}>{obtainedMarks}</span>
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "4px" }}>
-              <span style={{ fontSize: "7px", fontWeight: 700 }}>TOTAL OBTAINABLE<br/>MARKS</span>
+              <span style={{ fontSize: "8px", fontWeight: 700 }}>TOTAL OBTAINABLE<br/>MARKS</span>
               <span style={{ fontSize: "14px", fontWeight: 800 }}>{obtainableMarks}</span>
             </div>
           </div>
@@ -240,18 +253,18 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Box 2: Attendance */}
           {showAttendance && (
             <div style={{ background: C.bgGray, border: `1px solid ${C.primaryBlue}`, borderRadius: "6px", padding: "6px 8px" }}>
-              <span style={{ fontSize: "7px", fontWeight: 800, color: C.primaryBlue, display: "block", marginBottom: "4px" }}>ATTENDANCE RECORD</span>
+              <span style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, display: "block", marginBottom: "4px" }}>ATTENDANCE RECORD</span>
               <div style={{ display: "flex", justifyContent: "space-between", textAlign: "center" }}>
                 <div>
-                  <span style={{ fontSize: "5px", fontWeight: 700, color: C.textBlack, display: "block" }}>NO DAYS SCHOOL<br/>OPENED</span>
+                  <span style={{ fontSize: "6px", fontWeight: 700, color: C.textBlack, display: "block" }}>NO DAYS SCHOOL<br/>OPENED</span>
                   <span style={{ fontSize: "12px", fontWeight: 800, color: C.primaryBlue }}>{data.attendance.daysOpened ?? "—"}</span>
                 </div>
                 <div>
-                  <span style={{ fontSize: "5px", fontWeight: 700, color: C.successGreen, display: "block" }}>NO OF DAYS<br/>PRESENT</span>
+                  <span style={{ fontSize: "6px", fontWeight: 700, color: C.successGreen, display: "block" }}>NO OF DAYS<br/>PRESENT</span>
                   <span style={{ fontSize: "12px", fontWeight: 800, color: C.successGreen }}>{data.attendance.daysPresent ?? "—"}</span>
                 </div>
                 <div>
-                  <span style={{ fontSize: "5px", fontWeight: 700, color: "red", display: "block" }}>NO OF DAYS<br/>ABSENT</span>
+                  <span style={{ fontSize: "6px", fontWeight: 700, color: "red", display: "block" }}>NO OF DAYS<br/>ABSENT</span>
                   <span style={{ fontSize: "12px", fontWeight: 800, color: "red" }}>
                     {data.attendance.daysOpened && data.attendance.daysPresent 
                       ? data.attendance.daysOpened - data.attendance.daysPresent 
@@ -265,7 +278,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
 
           {/* Box 3: Vacation */}
           <div style={{ background: "#FFFDF5", border: `1px solid ${C.yellowWarn}`, borderRadius: "6px", padding: "6px 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <span style={{ fontSize: "7px", fontWeight: 800, color: C.yellowWarn, display: "block" }}>VACATION</span>
+            <span style={{ fontSize: "8px", fontWeight: 800, color: C.yellowWarn, display: "block" }}>VACATION</span>
             <span style={{ fontSize: "12px", fontWeight: 800, color: C.textBlack, marginTop: "2px" }}>
                {data.settings?.vacation_date ? formatDate(data.settings.vacation_date) : "—"}
             </span>
@@ -273,7 +286,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
 
           {/* Box 4: Resumption */}
           <div style={{ background: "#F5FDF7", border: `1px solid ${C.successGreen}`, borderRadius: "6px", padding: "6px 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-            <span style={{ fontSize: "7px", fontWeight: 800, color: C.successGreen, display: "block" }}>RESUMPTION</span>
+            <span style={{ fontSize: "8px", fontWeight: 800, color: C.successGreen, display: "block" }}>RESUMPTION</span>
             <span style={{ fontSize: "12px", fontWeight: 800, color: C.textBlack, marginTop: "2px" }}>
                {data.settings?.resumption_date ? formatDate(data.settings.resumption_date) : "—"}
             </span>
@@ -285,20 +298,20 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
         {/* ── FLEXIBLE MIDDLE: subjects table stretches to fill space ── */}
         <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
           {/* 4. MAIN SUBJECTS TABLE */}
-        <div style={{ border: `1px solid ${C.borderGray}`, borderRadius: "8px", overflow: "hidden", marginBottom: "8px", display: showSection("academic", true) ? undefined : "none" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: rowFontSize, lineHeight: 1.1 }}>
+        <div style={{ flex: 1, minHeight: 0, maxHeight: tableMaxHeight, display: showSection("academic", true) ? "flex" : "none", flexDirection: "column", border: `1px solid ${C.borderGray}`, borderRadius: "8px", overflow: "hidden", marginBottom: "8px" }}>
+          <table style={{ width: "100%", height: "100%", borderCollapse: "collapse", fontSize: rowFontSize, lineHeight: 1.15 }}>
             <thead>
-              <tr style={{ background: C.primaryBlue, color: C.onPrimary }}>
+              <tr style={{ background: C.primaryBlue, color: C.onPrimary, fontSize: density.headFontSize }}>
                 <th style={{ padding: "6px 8px", textAlign: "left", fontWeight: 800, textTransform: "uppercase" }}>{sectionLabel("academic", "SUBJECT REPERTOIRE")}</th>
                 
                 {s.show_component_scores && components.map(c => (
-                  <th key={c.id} style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "50px" }}>
+                  <th key={c.id} style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "62px" }}>
                     {c.name.substring(0, 4).toUpperCase()} [{c.max_score}]
                   </th>
                 ))}
                 
-                <th style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "50px" }}>TOTAL</th>
-                <th style={{ padding: "6px 8px", textAlign: "center", fontWeight: 800, width: "100px" }}>REMARK</th>
+                <th style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "52px" }}>TOTAL</th>
+                <th style={{ padding: "6px 8px", textAlign: "center", fontWeight: 800, width: "92px" }}>REMARK</th>
               </tr>
             </thead>
             <tbody>
@@ -316,17 +329,6 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
                   <td style={{ padding: rowH, textAlign: "center", fontWeight: 800, color: C.textBlack, textTransform: "uppercase" }}>{sub.remark || "—"}</td>
                 </tr>
               ))}
-              {/* Fill empty rows if there are too few subjects, to maintain table shape */}
-              {Array.from({ length: Math.max(0, 12 - totalSubjects) }).map((_, i) => (
-                <tr key={`empty-${i}`} style={{ borderBottom: `1px solid ${C.borderGray}`, background: (totalSubjects + i) % 2 === 0 ? C.bgGray : C.white }}>
-                  <td style={{ padding: rowH, color: "transparent" }}>-</td>
-                  {s.show_component_scores && components.map(c => (
-                    <td key={`empty-c-${c.id}`} style={{ padding: rowH, color: "transparent" }}>-</td>
-                  ))}
-                  <td style={{ padding: rowH, color: "transparent" }}>-</td>
-                  <td style={{ padding: rowH, color: "transparent" }}>-</td>
-                </tr>
-              ))}
             </tbody>
           </table>
         </div>
@@ -339,10 +341,10 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* 5. GRADING PERFORMANCE KEY */}
         {showSection("grading_key", s.show_grading_key) && data.gradingScales.length > 0 && (
           <div style={{ border: `1px solid ${C.borderGray}`, borderRadius: "20px", padding: "4px 16px", display: "flex", alignItems: "center", gap: "12px" }}>
-            <span style={{ fontSize: "7px", fontWeight: 800, color: C.textBlack, textTransform: "uppercase" }}>{sectionLabel("grading_key", "GRADING PERFORMANCE KEY")}:</span>
+            <span style={{ fontSize: "8px", fontWeight: 800, color: C.textBlack, textTransform: "uppercase" }}>{sectionLabel("grading_key", "GRADING PERFORMANCE KEY")}:</span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", flex: 1, justifyContent: "center" }}>
               {data.gradingScales.map((g, i) => (
-                <div key={i} style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "7px", fontWeight: 700 }}>
+                <div key={i} style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "8px", fontWeight: 700 }}>
                   <div style={{ width: "6px", height: "6px", borderRadius: "50%", background: C.primaryBlue }} />
                   <span>{g.minimum_score}-{g.maximum_score} <span style={{ color: C.secondaryBlue }}>[{g.grade}]</span></span>
                 </div>
@@ -358,12 +360,12 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
             {showSection("affective", s.show_affective) && (
               <div>
-                <h3 style={{ fontSize: "7px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("affective", "AFFECTIVE DOMAIN")}</h3>
+                <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("affective", "AFFECTIVE DOMAIN")}</h3>
                 {data.traits.affective.map((t, i) => {
                   const numScore = parseInt(String(t.score).charAt(0), 10) || 0;
                   return (
                     <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2px" }}>
-                      <span style={{ fontSize: "7px", fontWeight: 700, color: C.textBlack, width: "60%" }}>{t.name}</span>
+                      <span style={{ fontSize: "8px", fontWeight: 700, color: C.textBlack, width: "60%" }}>{t.name}</span>
                       <div style={{ display: "flex", gap: "2px" }}>
                         {[1, 2, 3, 4, 5].map(star => (
                           <div key={star} style={{
@@ -381,12 +383,12 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
             
             {showSection("psychomotor", s.show_psychomotor) && (
               <div>
-                <h3 style={{ fontSize: "7px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("psychomotor", "PSYCHOMOTOR DOMAIN")}</h3>
+                <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("psychomotor", "PSYCHOMOTOR DOMAIN")}</h3>
                 {data.traits.psychomotor.map((t, i) => {
                   const numScore = parseInt(String(t.score).charAt(0), 10) || 0;
                   return (
                     <div key={i} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "2px" }}>
-                      <span style={{ fontSize: "7px", fontWeight: 700, color: C.textBlack, width: "60%" }}>{t.name}</span>
+                      <span style={{ fontSize: "8px", fontWeight: 700, color: C.textBlack, width: "60%" }}>{t.name}</span>
                       <div style={{ display: "flex", gap: "2px" }}>
                         {[1, 2, 3, 4, 5].map(star => (
                           <div key={star} style={{
@@ -406,7 +408,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Teacher Remark */}
           {showSection("teacher_comment", s.show_teacher_remark) && (
             <div style={{ borderLeft: `3px solid ${C.accentOrange}`, paddingLeft: "8px" }}>
-              <h3 style={{ fontSize: "7px", fontWeight: 800, color: C.accentOrange, textTransform: "uppercase", margin: "0 0 4px" }}>{sectionLabel("teacher_comment", "TEACHER REMARK")}</h3>
+              <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.accentOrange, textTransform: "uppercase", margin: "0 0 4px" }}>{sectionLabel("teacher_comment", "TEACHER REMARK")}</h3>
               <p style={{ fontSize: "8px", fontStyle: "italic", fontWeight: 700, color: C.textBlack, lineHeight: 1.3, margin: 0 }}>
                 "{data.remarks.teacher || "No remark provided."}"
               </p>
@@ -416,7 +418,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Principal Remark */}
           {showSection("principal_comment", s.show_admin_remark) && (
             <div style={{ borderLeft: `3px solid ${C.primaryBlue}`, paddingLeft: "8px" }}>
-              <h3 style={{ fontSize: "7px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 4px" }}>{sectionLabel("principal_comment", "PRINCIPAL'S REMARK")}</h3>
+              <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 4px" }}>{sectionLabel("principal_comment", "PRINCIPAL'S REMARK")}</h3>
               <p style={{ fontSize: "8px", fontStyle: "italic", fontWeight: 700, color: C.textBlack, lineHeight: 1.3, margin: 0 }}>
                 "{data.remarks.admin || "No remark provided."}"
               </p>
