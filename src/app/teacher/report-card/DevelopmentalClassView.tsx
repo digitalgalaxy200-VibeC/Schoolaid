@@ -183,6 +183,15 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
     setSaving(studentId);
     try {
       const studentValues = values[studentId] ?? {};
+      // A page loaded before a template change can still hold the old template's
+      // statement ids in its values map. Send only what the current template
+      // actually contains, so a stale entry cannot reject the whole save.
+      const currentStatementIds = new Set(
+        sheet.template.categories
+          .flatMap((category) =>
+            category.statements.map((statement) => statement.id).filter(Boolean),
+          ) as string[],
+      );
       const ratingsRes = await fetch(`/api/teacher/developmental/${classId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -190,7 +199,7 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
           student_id: studentId,
           term_id: sheet.term.id,
           values: Object.entries(studentValues)
-            .filter(([, optionId]) => Boolean(optionId))
+            .filter(([statement_id, optionId]) => Boolean(optionId) && currentStatementIds.has(statement_id))
             .map(([statement_id, rating_option_id]) => ({
               statement_id,
               rating_option_id,

@@ -41,13 +41,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     classId,
   );
   if (developmental) {
+    // Count only ticks that belong to the class's current template. A switched
+    // template leaves old rows behind; including them would inflate "Rated" and
+    // show a percentage the card cannot print.
+    const devStatementIds = visibleCategories(developmental.template.categories)
+      .flatMap((category) => category.statements.map((statement) => statement.id))
+      .filter((id): id is string => Boolean(id));
+
     const [ratingsRes, attendanceRes, commentsRes, adminCommentsRes, submissionRes, schoolRes] = await Promise.all([
-      supabase
-        .from("developmental_ratings")
-        .select("student_id, statement_id, rating_option_id")
-        .eq("school_id", school_id)
-        .eq("term_id", activeTerm.id)
-        .in("student_id", studentIds),
+      studentIds.length && devStatementIds.length
+        ? supabase
+            .from("developmental_ratings")
+            .select("student_id, statement_id, rating_option_id")
+            .eq("school_id", school_id)
+            .eq("term_id", activeTerm.id)
+            .in("student_id", studentIds)
+            .in("statement_id", devStatementIds)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
       supabase
         .from("attendance_records")
         .select("student_id, days_school_opened, days_present, days_absent")
