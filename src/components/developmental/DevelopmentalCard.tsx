@@ -664,21 +664,21 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
           </div>
         </div>
 
-        {/* ── Footer motto ───────────────────────────────────────── */}
-        <div
-          style={{
-            flexShrink: 0,
-            textAlign: "center",
-            borderTop: `2px solid ${C.primary}`,
-            paddingTop: "4px",
-          }}
-        >
-          <span style={{ fontSize: "11px", fontWeight: 900, fontStyle: "italic", color: C.primary, letterSpacing: "4px" }}>
-            {data.school.motto
-              ? data.school.motto.toUpperCase()
-              : "R A I S I N G  G L O B A L  L E A D E R S"}
-          </span>
-        </div>
+        {/* ── Footer motto — only when the school has set one ─────── */}
+        {data.school.motto ? (
+          <div
+            style={{
+              flexShrink: 0,
+              textAlign: "center",
+              borderTop: `2px solid ${C.primary}`,
+              paddingTop: "4px",
+            }}
+          >
+            <span style={{ fontSize: "11px", fontWeight: 900, fontStyle: "italic", color: C.primary, letterSpacing: "4px" }}>
+              {data.school.motto.toUpperCase()}
+            </span>
+          </div>
+        ) : null}
       </div>
     </div>
   );

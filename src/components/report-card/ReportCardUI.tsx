@@ -425,12 +425,14 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
 
         </div>
 
-          {/* 7. FOOTER MOTTO */}
-          <div style={{ marginTop: "8px", textAlign: "center", borderTop: `2px solid ${C.primaryBlue}`, paddingTop: "4px", display: showSection("footer", true) ? undefined : "none" }}>
-            <span style={{ fontSize: "10px", fontWeight: 900, fontStyle: "italic", color: C.primaryBlue, letterSpacing: "4px" }}>
-              {data.school.motto ? data.school.motto.toUpperCase() : "R A I S I N G  G L O B A L  L E A D E R S"}
-            </span>
-          </div>
+          {/* 7. FOOTER MOTTO — only when the school has set one */}
+          {data.school.motto ? (
+            <div style={{ marginTop: "8px", textAlign: "center", borderTop: `2px solid ${C.primaryBlue}`, paddingTop: "4px", display: showSection("footer", true) ? undefined : "none" }}>
+              <span style={{ fontSize: "10px", fontWeight: 900, fontStyle: "italic", color: C.primaryBlue, letterSpacing: "4px" }}>
+                {data.school.motto.toUpperCase()}
+              </span>
+            </div>
+          ) : null}
 
         </div> {/* end fixed bottom */}
 
