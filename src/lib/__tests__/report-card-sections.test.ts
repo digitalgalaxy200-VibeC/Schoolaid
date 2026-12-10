@@ -3,7 +3,7 @@ import { sectionOverrides } from "@/lib/report-card-sections";
 import type { DesignSection } from "@/lib/report-card-sections";
 
 const sections: DesignSection[] = [
-  { section_key: "academic", label: "SUBJECT REPERTOIRE", is_enabled: true },
+  { section_key: "academic", label: "ACADEMIC PERFORMANCE", is_enabled: true },
   { section_key: "psychomotor", label: "PSYCHOMOTOR DOMAIN", is_enabled: true },
   { section_key: "teacher_comment", label: "TEACHER REMARK", is_enabled: true },
   { section_key: "grading_key", label: "GRADING KEY", is_enabled: true },
@@ -53,7 +53,7 @@ describe("sectionOverrides", () => {
     ).toEqual([]);
     expect(
       sectionOverrides(sections, [
-        { section_key: "academic", is_enabled: true, custom_label: "  SUBJECT REPERTOIRE  " },
+        { section_key: "academic", is_enabled: true, custom_label: "  ACADEMIC PERFORMANCE  " },
       ]),
     ).toEqual([]);
   });

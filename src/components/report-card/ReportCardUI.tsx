@@ -302,7 +302,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           <table style={{ width: "100%", height: "100%", borderCollapse: "collapse", fontSize: rowFontSize, lineHeight: 1.15 }}>
             <thead>
               <tr style={{ background: C.primaryBlue, color: C.onPrimary, fontSize: density.headFontSize }}>
-                <th style={{ padding: "6px 8px", textAlign: "left", fontWeight: 800, textTransform: "uppercase" }}>{sectionLabel("academic", "SUBJECT REPERTOIRE")}</th>
+                <th style={{ padding: "6px 8px", textAlign: "left", fontWeight: 800, textTransform: "uppercase" }}>{sectionLabel("academic", "ACADEMIC PERFORMANCE")}</th>
                 
                 {s.show_component_scores && components.map(c => (
                   <th key={c.id} style={{ padding: "6px 4px", textAlign: "center", fontWeight: 800, width: "62px" }}>
