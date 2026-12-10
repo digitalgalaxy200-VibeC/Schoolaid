@@ -206,8 +206,8 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
         <div className={`p-5 border-b border-border flex items-center ${collapsed ? "justify-center" : "gap-3"}`}>
           {schoolLogo && !collapsed && <img src={schoolLogo} alt="" className="w-8 h-8 rounded object-contain bg-white border border-border" />}
           {!collapsed && (
-            <div>
-              <h2 className="text-h3 font-bold text-primary truncate">{schoolName || "SchoolAid"}</h2>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-h3 font-bold text-primary break-words leading-tight">{schoolName || "SchoolAid"}</h2>
               <p className="text-caption text-text-muted mt-0.5">Teacher Portal</p>
             </div>
           )}
@@ -282,7 +282,7 @@ export default function TeacherLayout({ children }: { children: React.ReactNode 
 
       {/* ── Mobile Top Bar ── */}
       <div className={`tablet:hidden fixed left-0 right-0 z-40 bg-surface border-b border-border px-4 py-3 flex items-center justify-between ${impersonated ? "top-10" : "top-0"}`}>
-        <span className="font-bold text-primary text-h3 truncate">{schoolName || "SchoolAid"}</span>
+        <span className="font-bold text-primary text-h3 break-words leading-tight min-w-0">{schoolName || "SchoolAid"}</span>
       </div>
 
       {/* ── Mobile Drawer (every destination + account actions) ── */}
