@@ -12,7 +12,14 @@
  * "Number & Reasoning" and "Mathematical Skills" all pick up the same identity.
  */
 
-export type CategoryKey = "maths" | "english" | "social" | "arts" | "physical";
+export type CategoryKey =
+  | "maths"
+  | "english"
+  | "communication"
+  | "social"
+  | "arts"
+  | "selfcare"
+  | "physical";
 
 export type CategoryAccent = {
   /** Standard identity, or null when the category is school-specific. */
@@ -49,6 +56,12 @@ export const STANDARD_CATEGORY_ACCENTS: Record<
     tint: "#FDEBF3",
     border: "#F2A9C8",
   },
+  communication: {
+    emoji: `💬${EMOJI_PRESENTATION}`,
+    color: "#4338CA",
+    tint: "#ECEBFC",
+    border: "#B6B1EC",
+  },
   social: {
     emoji: `🤝${EMOJI_PRESENTATION}`,
     color: "#15803D",
@@ -60,6 +73,12 @@ export const STANDARD_CATEGORY_ACCENTS: Record<
     color: "#7E22CE",
     tint: "#F4ECFB",
     border: "#C4A5E8",
+  },
+  selfcare: {
+    emoji: `🧼${EMOJI_PRESENTATION}`,
+    color: "#0F766E",
+    tint: "#E7F5F2",
+    border: "#9AD2C9",
   },
   physical: {
     emoji: `🏃${EMOJI_PRESENTATION}`,
@@ -102,14 +121,20 @@ export function categoryKey(name: string): CategoryKey | null {
   if (/\bmath|\bnumeracy|\bnumber|\bcounting|\barithmetic/.test(n)) {
     return "maths";
   }
-  if (/\benglish|\blanguage|\bliteracy|\bcommunication|\breading|\bwriting|\bphonics/.test(n)) {
+  if (/\benglish|\blanguage|\bliteracy|\breading|\bwriting|\bphonics/.test(n)) {
     return "english";
+  }
+  if (/\bcommunication|\bspeaking|\blistening|\bexpressive/.test(n)) {
+    return "communication";
   }
   if (/\bsocial|\bemotional|\bemotion|\bbehaviour|\bbehavior|\binterpersonal/.test(n)) {
     return "social";
   }
   if (/\bcreative|\bart|\barts|\bmusic|\bcraft|\bdrama|\bexpression|\bimaginative/.test(n)) {
     return "arts";
+  }
+  if (/\bself care|\bselfcare|\bpersonal care|\bhygiene|\btoileting|\bwashing/.test(n)) {
+    return "selfcare";
   }
   if (/\bphysical|\bhealth|\bmotor|\bmovement|\bsport|\bgross|\bhygiene|\bwellbeing|\bwell being/.test(n)) {
     return "physical";

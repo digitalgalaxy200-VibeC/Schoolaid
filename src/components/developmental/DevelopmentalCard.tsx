@@ -36,6 +36,24 @@ const COLOURFUL_FONT =
   "'Inter', 'Sora', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
 
 /**
+ * True when a category heading already starts with an emoji.
+ *
+ * A school may name a category "🔢 Numeracy". The colourful design would then
+ * draw its own icon in front of that name and print two icons. When the heading
+ * already carries one, the heading keeps it and the card only applies the colour.
+ */
+function hasLeadingEmoji(text: string): boolean {
+  const first = Array.from(text.trim())[0];
+  if (!first) return false;
+  const cp = first.codePointAt(0) ?? 0;
+  return (
+    (cp >= 0x1f000 && cp <= 0x1faff) ||
+    (cp >= 0x2600 && cp <= 0x27bf) ||
+    (cp >= 0x2b00 && cp <= 0x2bff)
+  );
+}
+
+/**
  * Rating-column separators. Flip this to false to revert to the borderless
  * columns. Kept as a single switch so the design can be tried and undone without
  * touching the table again.
@@ -505,25 +523,27 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
                           <span
                             style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
                           >
-                            <span
-                              aria-hidden="true"
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                                width: "16px",
-                                height: "16px",
-                                borderRadius: "50%",
-                                background: C.white,
-                                border: `1px solid ${accent.border}`,
-                                fontFamily: EMOJI_FONT,
-                                fontSize: "10px",
-                                lineHeight: 1,
-                                flexShrink: 0,
-                              }}
-                            >
-                              {accent.emoji}
-                            </span>
+                            {!hasLeadingEmoji(row.heading ?? "") && (
+                              <span
+                                aria-hidden="true"
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  width: "16px",
+                                  height: "16px",
+                                  borderRadius: "50%",
+                                  background: C.white,
+                                  border: `1px solid ${accent.border}`,
+                                  fontFamily: EMOJI_FONT,
+                                  fontSize: "10px",
+                                  lineHeight: 1,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {accent.emoji}
+                              </span>
+                            )}
                             <span>{row.heading}</span>
                           </span>
                         ) : (
