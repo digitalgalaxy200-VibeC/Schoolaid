@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Badge, Button, Card, ConfirmDialog, Modal, toast } from "@/components/ui";
 import { DevelopmentalCard, type DevelopmentalCardData } from "@/components/developmental/DevelopmentalCard";
 import { buildCardRows, type Category, type RatingOption } from "@/lib/developmental/types";
+import { generateDevelopmentalRemark } from "@/lib/developmental/remark";
 import { formatDateTime } from "@/lib/dates";
 
 type Student = {
@@ -27,6 +28,7 @@ type Detail = {
     days_absent: number | null;
   }[];
   comments: { student_id: string; comment: string | null }[];
+  adminComments?: { student_id: string; comment: string | null }[];
   submission: {
     status: string;
     publication_version?: number;
@@ -65,10 +67,14 @@ export function DevelopmentalReviewDetail({
   const { class: cls, activeTerm, students, template, ratings, attendance, comments, submission, school } = detail;
 
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [remarkDraft, setRemarkDraft] = useState("");
+  const [principalRemarks, setPrincipalRemarks] = useState<Record<string, string>>(() =>
+    Object.fromEntries((detail.adminComments ?? []).map((row) => [row.student_id, row.comment ?? ""])),
+  );
+  const [savingRemark, setSavingRemark] = useState<string | null>(null);
   const [reasonMode, setReasonMode] = useState<"return" | "correction" | "retract" | null>(null);
   const [reasonText, setReasonText] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmApprove, setConfirmApprove] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
 
   const totalStatements = useMemo(
@@ -104,11 +110,74 @@ export function DevelopmentalReviewDetail({
 
   const student = students.find((s) => s.id === previewId) ?? null;
 
+  const openPreview = (studentId: string) => {
+    setPreviewId(studentId);
+    setRemarkDraft(principalRemarks[studentId] ?? "");
+  };
+
+  const savePrincipalRemark = async (studentId: string) => {
+    setSavingRemark(studentId);
+    try {
+      const res = await fetch("/api/school-admin/admin-comment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          student_id: studentId,
+          term_id: activeTerm.id,
+          comment: remarkDraft,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not save the principal's remark");
+        return;
+      }
+      setPrincipalRemarks((current) => ({ ...current, [studentId]: remarkDraft }));
+      toast.success(
+        remarkDraft.trim()
+          ? "Principal's remark saved"
+          : "Saved — the generated remark will be used",
+      );
+    } finally {
+      setSavingRemark(null);
+    }
+  };
+
+  const resetPrincipalRemark = async (studentId: string) => {
+    setSavingRemark(studentId);
+    try {
+      const res = await fetch(
+        `/api/school-admin/admin-comment?student_id=${studentId}&term_id=${activeTerm.id}`,
+        { method: "DELETE" },
+      );
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(body.error || "Could not reset the remark");
+        return;
+      }
+      setPrincipalRemarks((current) => ({ ...current, [studentId]: "" }));
+      setRemarkDraft("");
+      toast.success("Reset — the generated remark will be used");
+    } finally {
+      setSavingRemark(null);
+    }
+  };
+
   const cardData: DevelopmentalCardData | null = useMemo(() => {
     if (!student) return null;
     const values = ratingsByStudent.get(student.id) ?? {};
     const att = attendanceByStudent.get(student.id);
     const remark = (commentByStudent.get(student.id) ?? "").trim() || null;
+    const attendanceInput = att
+      ? { daysOpened: att.days_school_opened, daysPresent: att.days_present }
+      : null;
+    const manualRemark = (remarkDraft ?? "").trim();
+    const generated = generateDevelopmentalRemark({
+      categories: template.categories,
+      ratings: template.ratings,
+      values,
+      attendance: attendanceInput,
+    });
     return {
       school: {
         name: school?.name || "School",
@@ -135,12 +204,12 @@ export function DevelopmentalReviewDetail({
       vacation: null,
       resumption: null,
       teacherRemark: remark,
-      principalRemark: null,
+      principalRemark: manualRemark || generated,
       templateName: template.name,
       ratings: template.ratings.map((r) => r.label),
       rows: buildCardRows(template.categories, template.ratings, values),
     };
-  }, [student, ratingsByStudent, attendanceByStudent, commentByStudent, school, cls.name, activeTerm, template]);
+  }, [student, ratingsByStudent, attendanceByStudent, commentByStudent, school, cls.name, activeTerm, template, remarkDraft]);
 
   const callReview = async (action: "approve" | "return", reason: string) => {
     const res = await fetch("/api/school-admin/developmental/review", {
@@ -153,7 +222,11 @@ export function DevelopmentalReviewDetail({
       toast.error(body.error || "Could not update the submission");
       return false;
     }
-    toast.success(action === "approve" ? "Approved" : "Returned to the class teacher");
+    toast.success(
+      action === "approve"
+        ? `Approved and published version ${body.publication_version ?? ""}`.trim()
+        : "Returned to the class teacher",
+    );
     onDone();
     return true;
   };
@@ -240,8 +313,15 @@ export function DevelopmentalReviewDetail({
       <div className="flex flex-wrap gap-2">
         {isPending && (
           <>
-            <Button onClick={() => setConfirmApprove(true)} loading={busy}>
-              Approve
+            <Button
+              onClick={async () => {
+                setBusy(true);
+                await callReview("approve", "");
+                setBusy(false);
+              }}
+              loading={busy}
+            >
+              Approve &amp; publish
             </Button>
             <Button variant="ghost" className="text-error" onClick={() => setReasonMode("return")}>
               Return
@@ -289,7 +369,7 @@ export function DevelopmentalReviewDetail({
                   <td className="px-4 py-3 text-right">
                     <button
                       className="text-primary hover:underline"
-                      onClick={() => setPreviewId(s.id)}
+                      onClick={() => openPreview(s.id)}
                     >
                       Preview
                     </button>
@@ -314,6 +394,43 @@ export function DevelopmentalReviewDetail({
         title="Report Card Preview"
         size="lg"
       >
+        {student && (
+          <Card variant="default" className="mb-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-small font-bold">Principal&apos;s remark</h3>
+              <span className="text-caption text-text-muted">
+                {principalRemarks[student.id]
+                  ? "Manual — overrides the generated remark"
+                  : "Generated from the ticks when you approve"}
+              </span>
+            </div>
+            <textarea
+              rows={3}
+              value={remarkDraft}
+              onChange={(e) => setRemarkDraft(e.target.value)}
+              placeholder="Leave empty to use the generated remark from the child's ticks and attendance."
+              className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-small"
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void resetPrincipalRemark(student.id)}
+                loading={savingRemark === student.id}
+              >
+                Reset to generated
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void savePrincipalRemark(student.id)}
+                loading={savingRemark === student.id}
+              >
+                Save remark
+              </Button>
+            </div>
+          </Card>
+        )}
         <div className="bg-gray-100 overflow-x-auto py-8 flex justify-center border border-border rounded-sm">
           {cardData ? <DevelopmentalCard data={cardData} /> : null}
         </div>
@@ -360,23 +477,6 @@ export function DevelopmentalReviewDetail({
           <span className="mt-1 block text-caption text-text-muted">At least 3 characters.</span>
         </label>
       </Modal>
-
-      <ConfirmDialog
-        open={confirmApprove}
-        title="Approve this class?"
-        message="The teacher's work is accepted and the class can be published to parents."
-        confirmLabel="Approve"
-        variant="primary"
-        loading={busy}
-        onConfirm={() => {
-          setBusy(true);
-          void callReview("approve", "").finally(() => {
-            setBusy(false);
-            setConfirmApprove(false);
-          });
-        }}
-        onCancel={() => setConfirmApprove(false)}
-      />
 
       <ConfirmDialog
         open={confirmPublish}

@@ -9,6 +9,7 @@ import { DEFAULT_RATING_LABELS, buildCardRows } from "./types";
 import type { TemplateInput } from "./validate";
 import { chooseDevelopmentalSource } from "./choice";
 import { copyTemplateContent } from "./copy";
+import { generateDevelopmentalRemark } from "./remark";
 import { listResolvedReportCardPolicies, resolveReportCardPolicy } from "@/lib/report-card-policy";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -1164,20 +1165,30 @@ export async function publishDevelopmental(
     (adminRows ?? []).map((r) => [r.student_id as string, (r.comment as string | null) ?? null]),
   );
 
-  const cards = students.map((student) => ({
-    student_id: student.id,
-    ratings: ratings.map((rating) => rating.label),
-    rows: buildCardRows(
-      template.categories,
-      ratings,
-      valuesByStudent.get(student.id) ?? {},
-    ),
-    attendance: attendanceByStudent.get(student.id) ?? null,
-    teacher_remark: teacherByStudent.get(student.id) ?? null,
-    principal_remark: adminByStudent.get(student.id) ?? null,
-    vacation: dates.vacation,
-    resumption: dates.resumption,
-  }));
+  const cards = students.map((student) => {
+    const values = valuesByStudent.get(student.id) ?? {};
+    const manualRemark = (adminByStudent.get(student.id) ?? "").trim();
+    return {
+      student_id: student.id,
+      ratings: ratings.map((rating) => rating.label),
+      rows: buildCardRows(template.categories, ratings, values),
+      attendance: attendanceByStudent.get(student.id) ?? null,
+      teacher_remark: teacherByStudent.get(student.id) ?? null,
+      // The principal's remark is generated from the ticks at issue time unless
+      // the School Admin wrote one manually, which always wins. There are no
+      // marks to summarise in an Early Years card, so the ticks ARE the summary.
+      principal_remark:
+        manualRemark ||
+        generateDevelopmentalRemark({
+          categories: template.categories,
+          ratings,
+          values,
+          attendance: attendanceByStudent.get(student.id) ?? null,
+        }),
+      vacation: dates.vacation,
+      resumption: dates.resumption,
+    };
+  });
 
   const { data, error } = await db.rpc("issue_developmental_publication", {
     p_school_id: schoolId,
@@ -1345,6 +1356,49 @@ export async function reviewDevelopmentalSubmission(
   }
 
   return { ok: true, value: { status: action === "approve" ? "approved" : "returned" } };
+}
+
+/**
+ * Approve AND publish in one step.
+ *
+ * The School Admin's approval is the decision to issue the card, so there is no
+ * separate publish click to forget. The publication is still versioned and kept
+ * in history; this only removes the intermediate `approved` stop for new work.
+ */
+export async function approveAndPublishDevelopmental(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+): Promise<Saved<{ publicationVersion: number }>> {
+  const { data: current } = await db
+    .from("developmental_submissions")
+    .select("status")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+
+  if (current?.status !== "pending_approval") {
+    return { ok: false, error: "Only a submitted class can be approved." };
+  }
+
+  const published = await publishDevelopmental(db, schoolId, classId, termId, actorId, null);
+  if (!published.ok) return published;
+
+  if (actorId) {
+    await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: "developmental_approve_publish",
+      details: { publication_version: published.value.publicationVersion },
+    });
+  }
+
+  return { ok: true, value: { publicationVersion: published.value.publicationVersion } };
 }
 
 /** The publish state and fill level of every developmental class this term. */
