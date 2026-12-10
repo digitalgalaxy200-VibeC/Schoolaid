@@ -356,9 +356,10 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
         {/* 6. BOTTOM ROW: TRAITS & REMARKS */}
         <div style={{ display: "grid", gridTemplateColumns: "1.2fr 1fr 1fr", gap: "12px", marginTop: "4px" }}>
           
-          {/* Traits Column */}
+          {/* Traits Column. A domain with no traits configured is skipped entirely:
+              a heading with nothing under it reads as a broken card. */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-            {showSection("affective", s.show_affective) && (
+            {showSection("affective", s.show_affective) && data.traits.affective.length > 0 && (
               <div>
                 <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("affective", "AFFECTIVE DOMAIN")}</h3>
                 {data.traits.affective.map((t, i) => {
@@ -381,7 +382,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
               </div>
             )}
             
-            {showSection("psychomotor", s.show_psychomotor) && (
+            {showSection("psychomotor", s.show_psychomotor) && data.traits.psychomotor.length > 0 && (
               <div>
                 <h3 style={{ fontSize: "8px", fontWeight: 800, color: C.primaryBlue, textTransform: "uppercase", margin: "0 0 6px" }}>{sectionLabel("psychomotor", "PSYCHOMOTOR DOMAIN")}</h3>
                 {data.traits.psychomotor.map((t, i) => {
