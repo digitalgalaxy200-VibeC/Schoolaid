@@ -20,6 +20,14 @@ export async function POST(request: Request) {
   const body = await request.json();
   const { show_position, show_average, show_attendance, show_psychomotor, show_affective, show_teacher_remark, show_admin_remark, show_grading_key, show_photo, show_gender, show_dob, show_component_scores } = body;
 
+  // Empty date inputs arrive as "". Store NULL so the card can show "—" instead
+  // of an invalid date.
+  const isoDate = (value: unknown): string | null => {
+    if (typeof value !== "string" || value.trim() === "") return null;
+    const trimmed = value.trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : null;
+  };
+
   const supabase = getServiceClient();
   
   const payload = {
@@ -36,6 +44,8 @@ export async function POST(request: Request) {
     show_gender: Boolean(show_gender),
     show_dob: Boolean(show_dob),
     show_component_scores: Boolean(show_component_scores),
+    vacation_date: isoDate(body.vacation_date),
+    resumption_date: isoDate(body.resumption_date),
     updated_at: new Date().toISOString(),
     updated_by: userId,
   };

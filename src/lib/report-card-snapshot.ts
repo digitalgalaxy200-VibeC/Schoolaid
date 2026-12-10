@@ -274,6 +274,20 @@ export function resolveCardConfiguration(args: {
   // handed back different key names would render a blank card — the API boundary
   // is where the two shapes are reconciled, so the UI needs no knowledge of which
   // source it is being served from.
+  // Vacation and resumption dates are calendar facts added after the snapshot
+  // mechanism shipped. A card published before they existed has no such keys, so
+  // fall back to the school's current setting rather than printing "—" forever.
+  // Grades and configuration stay frozen; only these two presentational dates fall
+  // through, and only when the snapshot has no value for them.
+  const snapSettings = snapshot.settings;
+  const settings = snapSettings
+    ? {
+        ...snapSettings,
+        vacation_date: snapSettings.vacation_date ?? live.settings?.vacation_date ?? null,
+        resumption_date: snapSettings.resumption_date ?? live.settings?.resumption_date ?? null,
+      }
+    : live.settings;
+
   return {
     source: "snapshot",
     components: snapshot.assessment_components.map((c) => ({
@@ -293,7 +307,7 @@ export function resolveCardConfiguration(args: {
       name: t.name,
       display_order: t.display_order,
     })),
-    settings: snapshot.settings ?? live.settings,
+    settings,
     position: typeof frozenPosition === "number" ? frozenPosition : live.position,
     classSize: snapshot.class_size || live.classSize,
   };

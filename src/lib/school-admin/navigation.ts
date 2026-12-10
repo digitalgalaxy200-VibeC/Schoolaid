@@ -92,6 +92,7 @@ export const SECTION_TABS: Record<SectionKey, NavTab[]> = {
     { label: "Report Cards", href: "/school-admin/report-cards" },
     { label: "Score Entry", href: "/school-admin/score-entry" },
     { label: "CBT", href: "/school-admin/cbt", requiresCbt: true },
+    { label: "Settings", href: "/school-admin/report-cards/settings" },
   ],
   finance: [],
   "year-end": [
@@ -110,7 +111,6 @@ export const SECTION_TABS: Record<SectionKey, NavTab[]> = {
     { label: "Sessions & Terms", href: "/school-admin/sessions" },
     { label: "Academic Levels", href: "/school-admin/academic-levels" },
     { label: "Assessment Setup", href: "/school-admin/assessment" },
-    { label: "Card Display", href: "/school-admin/report-cards/settings" },
   ],
 };
 
@@ -152,11 +152,10 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 /**
  * Which of the seven sections a URL belongs to.
  *
- * Order matters: `/school-admin/report-cards/settings` is a Settings page but
- * also starts with the Report Cards path, so the more specific rule runs first.
+ * Report-card settings live under Academics, beside Report Cards and Score Entry,
+ * so `/report-cards/settings` resolves to the Academics section.
  */
 export function sectionForPath(pathname: string): SectionKey | null {
-  if (matchesPrefix(pathname, "/school-admin/report-cards/settings")) return "settings";
   if (matchesPrefix(pathname, "/school-admin/report-cards")) return "academics";
   if (matchesPrefix(pathname, "/school-admin/score-entry")) return "academics";
   if (matchesPrefix(pathname, "/school-admin/cbt")) return "academics";

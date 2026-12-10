@@ -64,9 +64,9 @@ describe("school-admin navigation", () => {
     expect(sectionForPath("/school-admin/assessment")).toBe("settings");
   });
 
-  it("keeps the more specific Settings route ahead of Report Cards", () => {
-    // /report-cards/settings is a Settings screen, not an Academics screen.
-    expect(sectionForPath("/school-admin/report-cards/settings")).toBe("settings");
+  it("keeps report-card settings under Academics", () => {
+    // /report-cards/settings is a sub-screen of Report Cards, not a Settings screen.
+    expect(sectionForPath("/school-admin/report-cards/settings")).toBe("academics");
   });
 
   it("hides Website until the engine is enabled", () => {

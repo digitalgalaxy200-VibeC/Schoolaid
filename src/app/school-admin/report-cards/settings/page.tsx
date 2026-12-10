@@ -20,6 +20,18 @@ interface ReportCardSettings {
   show_component_scores: boolean;
 }
 
+type VacationDates = {
+  vacation_date: string;
+  resumption_date: string;
+};
+
+const defaultDates: VacationDates = { vacation_date: "", resumption_date: "" };
+
+/** A date column comes back as YYYY-MM-DD; a <input type=date> wants exactly that. */
+function dateInput(value: unknown): string {
+  return typeof value === "string" && value ? value.slice(0, 10) : "";
+}
+
 const defaultSettings: ReportCardSettings = {
   show_position: true,
   show_average: true,
@@ -40,6 +52,7 @@ export default function ReportCardSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState<ReportCardSettings>(defaultSettings);
+  const [dates, setDates] = useState<VacationDates>(defaultDates);
 
   useEffect(() => {
     fetchSettings();
@@ -52,6 +65,10 @@ export default function ReportCardSettingsPage() {
       const data = await res.json();
       if (Object.keys(data).length > 0) {
         setSettings(data as ReportCardSettings);
+        setDates({
+          vacation_date: dateInput(data.vacation_date),
+          resumption_date: dateInput(data.resumption_date),
+        });
       }
     } catch (err: any) {
       showToast({ type: "error", title: "Error", message: err.message || "Error loading settings" });
@@ -70,7 +87,7 @@ export default function ReportCardSettingsPage() {
       const res = await fetch("/api/school-admin/report-card-settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ ...settings, ...dates }),
       });
 
       if (!res.ok) {
@@ -146,6 +163,47 @@ export default function ReportCardSettingsPage() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+
+        <div className="rounded-lg border bg-card text-card-foreground shadow-sm">
+          <div className="p-6 space-y-4">
+            <div>
+              <h2 className="text-lg font-semibold">Term dates</h2>
+              <p className="text-sm text-muted-foreground">
+                Printed in the VACATION and RESUMPTION boxes on the report card.
+                Update them each term before you print.
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="vacation_date" className="block text-sm font-medium mb-1">
+                  Vacation date
+                </label>
+                <input
+                  id="vacation_date"
+                  type="date"
+                  value={dates.vacation_date}
+                  onChange={(e) => setDates((prev) => ({ ...prev, vacation_date: e.target.value }))}
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:ring-primary"
+                />
+              </div>
+              <div>
+                <label htmlFor="resumption_date" className="block text-sm font-medium mb-1">
+                  Resumption date
+                </label>
+                <input
+                  id="resumption_date"
+                  type="date"
+                  value={dates.resumption_date}
+                  onChange={(e) => setDates((prev) => ({ ...prev, resumption_date: e.target.value }))}
+                  className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:ring-primary"
+                />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Leave a date empty to print — instead of a date.
+            </p>
           </div>
         </div>
       </div>

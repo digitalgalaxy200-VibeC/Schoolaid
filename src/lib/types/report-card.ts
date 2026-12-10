@@ -95,5 +95,9 @@ export interface ReportCardData {
     show_gender: boolean;
     show_dob: boolean;
     show_component_scores: boolean;
+    /** Printed in the VACATION box when set (migration 099). */
+    vacation_date?: string | null;
+    /** Printed in the RESUMPTION box when set (migration 099). */
+    resumption_date?: string | null;
   };
 }
