@@ -170,3 +170,51 @@ describe("DevelopmentalCard — classic design is preserved", () => {
     expect(rendered).toContain("Mathematical Skills");
   });
 });
+
+describe("DevelopmentalCard — 25-statement cap", () => {
+  const names = [
+    "Numeracy",
+    "Literacy",
+    "Communication Skills",
+    "Personal, Social & Emotional Development",
+    "Health & Self-Care",
+    "Physical Development",
+  ];
+  const counts = [5, 5, 5, 5, 4, 1]; // 25 indicators
+
+  const bigCategories: Category[] = names.map((name, c) => ({
+    id: `big-${c}`,
+    name,
+    display_order: c,
+    is_active: true,
+    statements: Array.from({ length: counts[c] }).map((_, i) => ({
+      id: `big-${c}-${i}`,
+      text: `Indicator ${c + 1}.${i + 1}`,
+      display_order: i,
+      is_active: true,
+    })),
+  }));
+
+  const bigValues: Record<string, string> = {};
+  for (const c of bigCategories) {
+    for (const s of c.statements) bigValues[s.id!] = "always";
+  }
+
+  const markup = render(cardData(buildCardRows(bigCategories, ratings, bigValues), "classic"));
+
+  it("renders all 25 indicators and ticks", () => {
+    expect((markup.match(/✓/g) ?? []).length).toBe(25);
+    expect(markup).toContain("Indicator 6.1");
+  });
+
+  it("compacts the rows so 25 fit one page", () => {
+    expect(markup).toContain("height:21px");
+    expect(markup).toContain("font-size:9.5px");
+  });
+
+  it("keeps all six category headings", () => {
+    for (const name of names) {
+      expect(markup).toContain(name.replace(/&/g, "&amp;"));
+    }
+  });
+});

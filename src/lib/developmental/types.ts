@@ -1,14 +1,15 @@
 /**
  * Developmental assessment — the shape of a template, and its limits.
  *
- * A developmental card is ONE A4 page, so it holds at most twenty statements.
- * That number is the whole reason the card needs no pagination: twenty rows fit,
- * a twenty-first would not. The cap is repeated in the database trigger, the API
- * validation and the editor, because a limit only one layer knows about is a
- * limit that gets bypassed. The platform's Early Years default uses 17.
+ * A developmental card is ONE A4 page, so it holds at most twenty-five statements.
+ * That number is the whole reason the card needs no pagination: twenty-five rows fit
+ * with compact row heights, a twenty-sixth would not. The cap is repeated in the
+ * database trigger, the API validation and the editor, because a limit only one
+ * layer knows about is a limit that gets bypassed. The platform's Early Years
+ * default uses 17.
  */
 
-export const MAX_STATEMENTS = 20;
+export const MAX_STATEMENTS = 25;
 export const MAX_CATEGORIES = 12;
 export const MAX_RATING_OPTIONS = 6;
 export const MIN_RATING_OPTIONS = 2;

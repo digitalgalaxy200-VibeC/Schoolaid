@@ -13,7 +13,7 @@ import { categoryAccent, type CategoryAccent } from "@/lib/developmental/categor
  * remarks so a school that prints both sees one identity. What it does NOT show
  * is the marks totals block — a developmental card has no marks.
  *
- * The table holds at most 12 statements (enforced in the API and the database), so
+ * The table holds at most 25 statements (enforced in the API and the database), so
  * the card never needs a second page. Heading rows are compact bands, statements
  * are numbered continuously, and the chosen rating prints as a tick.
  *
@@ -103,9 +103,24 @@ export type DevelopmentalCardData = {
 export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
   const colourful = data.theme === "colourful";
   const statements = data.rows.filter((r) => r.kind === "statement").length;
-  // Row height shrinks as the table fills, so twenty statements still fit one page.
+  // Row height shrinks as the table fills, so twenty-five statements still fit one page.
+  const dense = statements > 19;
   const rowHeight =
-    statements > 16 ? "24px" : statements > 13 ? "26px" : statements > 10 ? "28px" : statements > 8 ? "31px" : statements > 6 ? "34px" : "38px";
+    statements > 22
+      ? "21px"
+      : statements > 19
+        ? "22px"
+        : statements > 16
+          ? "24px"
+          : statements > 13
+            ? "26px"
+            : statements > 10
+              ? "28px"
+              : statements > 8
+                ? "31px"
+                : statements > 6
+                  ? "34px"
+                  : "38px";
 
   const absent =
     data.attendance.daysAbsent ??
@@ -541,7 +556,7 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
                               textAlign: "center",
                               verticalAlign: "middle",
                               fontWeight: 900,
-                              fontSize: "10px",
+                              fontSize: dense ? "9px" : "10px",
                               color: accent.color,
                               background: accent.tint,
                               borderLeft: `3px solid ${accent.color}`,
@@ -552,13 +567,13 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
                               textAlign: "center",
                               verticalAlign: "middle",
                               fontWeight: 800,
-                              fontSize: "10px",
+                              fontSize: dense ? "9px" : "10px",
                             }
                       }
                     >
                       {row.number}
                     </td>
-                    <td style={{ padding: "0 8px", height: rowHeight, verticalAlign: "middle", fontWeight: 800, color: C.ink, fontSize: "10.5px" }}>
+                    <td style={{ padding: "0 8px", height: rowHeight, verticalAlign: "middle", fontWeight: 800, color: C.ink, fontSize: dense ? "9.5px" : "10.5px" }}>
                       {row.text}
                     </td>
                     {data.ratings.map((rating, column) => (
