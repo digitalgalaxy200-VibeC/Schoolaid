@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import type { CardRow } from "@/lib/developmental/types";
+import type { CardRow, DevelopmentalCardTheme } from "@/lib/developmental/types";
+import { categoryAccent, type CategoryAccent } from "@/lib/developmental/category-style";
 
 /**
  * The developmental report card — one A4 page, always.
@@ -15,9 +16,24 @@ import type { CardRow } from "@/lib/developmental/types";
  * The table holds at most 12 statements (enforced in the API and the database), so
  * the card never needs a second page. Heading rows are compact bands, statements
  * are numbered continuously, and the chosen rating prints as a tick.
+ *
+ * TWO DESIGNS, ONE COMPONENT
+ * --------------------------
+ * `theme="classic"` (the default) is the original card and is deliberately left
+ * unchanged. `theme="colourful"` is the "Colourful Early Years" design: each
+ * heading gets its category's icon and colour on a light tint, and the number
+ * column carries a subtle matching accent. The accent is resolved from the heading
+ * text at render time, so renamed and school-specific categories still work and a
+ * published snapshot is never rewritten.
  */
 
 const A4 = { width: "210mm", height: "296mm", padding: "6mm 8mm" };
+
+/** Emoji are rasterised by the browser (html2canvas), so name the emoji fonts. */
+const EMOJI_FONT =
+  "'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', 'Twemoji Mozilla', 'EmojiOne Color', sans-serif";
+const COLOURFUL_FONT =
+  "'Inter', 'Sora', 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif";
 
 /**
  * Rating-column separators. Flip this to false to revert to the borderless
@@ -80,9 +96,12 @@ export type DevelopmentalCardData = {
   templateName: string;
   ratings: string[];
   rows: CardRow[];
+  /** Omitted means the original classic card. */
+  theme?: DevelopmentalCardTheme;
 };
 
 export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
+  const colourful = data.theme === "colourful";
   const statements = data.rows.filter((r) => r.kind === "statement").length;
   // Row height shrinks as the table fills, so twenty statements still fit one page.
   const rowHeight =
@@ -94,6 +113,19 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
       ? data.attendance.daysOpened - data.attendance.daysPresent
       : null);
 
+  // Resolve one accent per category heading and carry it onto that category's
+  // statement rows. Only the colourful design reads these.
+  const accents: Array<CategoryAccent | null> = [];
+  let currentAccent: CategoryAccent | null = null;
+  let categoryIndex = -1;
+  for (const row of data.rows) {
+    if (row.kind === "category") {
+      categoryIndex += 1;
+      currentAccent = categoryAccent(row.heading ?? "", categoryIndex);
+    }
+    accents.push(currentAccent);
+  }
+
   return (
     <div
       className="dev-card"
@@ -102,7 +134,11 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
         boxSizing: "border-box",
         background: C.white,
         color: C.ink,
-        fontFamily: "'Inter', 'Sora', sans-serif",
+        fontFamily: colourful ? COLOURFUL_FONT : "'Inter', 'Sora', sans-serif",
+        // Keeps the category tints when the colourful card is sent to a printer.
+        ...(colourful
+          ? { WebkitPrintColorAdjust: "exact" as const, printColorAdjust: "exact" as const }
+          : {}),
         position: "relative",
         overflow: "hidden",
         margin: "0 auto",
@@ -406,35 +442,120 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
             <tbody>
               {data.rows.map((row, index) => {
                 if (row.kind === "category") {
+                  const accent = colourful
+                    ? accents[index] ?? categoryAccent(row.heading ?? "", index)
+                    : null;
                   return (
-                    <tr key={`h-${index}`} style={{ background: C.band }}>
+                    <tr
+                      key={`h-${index}`}
+                      style={
+                        accent
+                          ? { background: accent.tint, breakAfter: "avoid", pageBreakAfter: "avoid" }
+                          : { background: C.band }
+                      }
+                    >
                       <td
                         colSpan={2 + data.ratings.length}
-                        style={{
-                          padding: "4px 8px",
-                          fontSize: "9.5px",
-                          fontWeight: 900,
-                          color: C.primary,
-                          textTransform: "uppercase",
-                          letterSpacing: "0.5px",
-                          borderBottom: `1px solid ${C.rule}`,
-                          verticalAlign: "middle",
-                        }}
+                        style={
+                          accent
+                            ? {
+                                padding: "4px 8px",
+                                fontSize: "9.5px",
+                                fontWeight: 900,
+                                color: accent.color,
+                                textTransform: "uppercase",
+                                letterSpacing: "0.5px",
+                                background: accent.tint,
+                                borderTop: `2px solid ${accent.color}`,
+                                borderBottom: `1px solid ${accent.border}`,
+                                borderLeft: `4px solid ${accent.color}`,
+                                lineHeight: 1.2,
+                                breakInside: "avoid",
+                                pageBreakInside: "avoid",
+                                verticalAlign: "middle",
+                              }
+                            : {
+                                padding: "4px 8px",
+                                fontSize: "9.5px",
+                                fontWeight: 900,
+                                color: C.primary,
+                                textTransform: "uppercase",
+                                letterSpacing: "0.5px",
+                                borderBottom: `1px solid ${C.rule}`,
+                                verticalAlign: "middle",
+                              }
+                        }
                       >
-                        {row.heading}
+                        {accent ? (
+                          <span
+                            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                          >
+                            <span
+                              aria-hidden="true"
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                width: "16px",
+                                height: "16px",
+                                borderRadius: "50%",
+                                background: C.white,
+                                border: `1px solid ${accent.border}`,
+                                fontFamily: EMOJI_FONT,
+                                fontSize: "10px",
+                                lineHeight: 1,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {accent.emoji}
+                            </span>
+                            <span>{row.heading}</span>
+                          </span>
+                        ) : (
+                          row.heading
+                        )}
                       </td>
                     </tr>
                   );
                 }
+                const accent = colourful
+                  ? accents[index] ?? categoryAccent("", index)
+                  : null;
                 return (
                   <tr
                     key={`s-${row.number}`}
                     style={{
                       borderBottom: `1px solid ${C.rule}`,
                       background: (row.number ?? 0) % 2 === 0 ? C.band : C.white,
+                      ...(accent
+                        ? { breakInside: "avoid" as const, pageBreakInside: "avoid" as const }
+                        : {}),
                     }}
                   >
-                    <td style={{ padding: "0 5px", height: rowHeight, textAlign: "center", verticalAlign: "middle", fontWeight: 800, fontSize: "10px" }}>
+                    <td
+                      style={
+                        accent
+                          ? {
+                              padding: "0 5px",
+                              height: rowHeight,
+                              textAlign: "center",
+                              verticalAlign: "middle",
+                              fontWeight: 900,
+                              fontSize: "10px",
+                              color: accent.color,
+                              background: accent.tint,
+                              borderLeft: `3px solid ${accent.color}`,
+                            }
+                          : {
+                              padding: "0 5px",
+                              height: rowHeight,
+                              textAlign: "center",
+                              verticalAlign: "middle",
+                              fontWeight: 800,
+                              fontSize: "10px",
+                            }
+                      }
+                    >
                       {row.number}
                     </td>
                     <td style={{ padding: "0 8px", height: rowHeight, verticalAlign: "middle", fontWeight: 800, color: C.ink, fontSize: "10.5px" }}>

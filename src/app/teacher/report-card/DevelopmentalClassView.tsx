@@ -33,6 +33,7 @@ type Sheet = {
   template: {
     id: string;
     name: string;
+    theme?: "classic" | "colourful";
     categories: Category[];
     ratings: RatingOption[];
   };
@@ -287,6 +288,7 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
       teacherRemark: (remarks[previewStudent.student_id] ?? "").trim() || null,
       principalRemark: null,
       templateName: sheet.template.name,
+      theme: sheet.template.theme,
       ratings: sheet.template.ratings.map((rating) => rating.label),
       rows: buildCardRows(sheet.template.categories, sheet.template.ratings, studentValues),
     };

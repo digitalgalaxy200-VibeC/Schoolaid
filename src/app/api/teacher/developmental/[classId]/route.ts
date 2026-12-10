@@ -176,6 +176,7 @@ export async function GET(_request: Request, { params }: Params) {
     template: {
       id: template.id,
       name: template.name,
+      theme: template.theme ?? "classic",
       categories: visibleCategories(template.categories),
       ratings: template.ratings.filter((r) => r.is_active !== false),
     },

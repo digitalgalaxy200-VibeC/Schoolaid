@@ -85,6 +85,7 @@ interface DevReport {
   session: string;
   term: string;
   template_name: string;
+  theme?: "classic" | "colourful";
   ratings: string[];
   rows: DevelopmentalCardData["rows"];
   attendance: {
@@ -248,6 +249,7 @@ export default function ReportCardPage() {
       teacherRemark: dev.teacher_remark,
       principalRemark: dev.principal_remark,
       templateName: dev.template_name,
+      theme: dev.theme,
       ratings: dev.ratings,
       rows: dev.rows,
     };

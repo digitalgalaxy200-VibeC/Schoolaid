@@ -31,6 +31,7 @@ export async function POST(request: Request) {
     name?: unknown;
     description?: unknown;
     ratings?: unknown;
+    theme?: unknown;
   } | null;
 
   const name = typeof body?.name === "string" ? body.name : "";
@@ -38,11 +39,13 @@ export async function POST(request: Request) {
   const ratings = Array.isArray(body?.ratings)
     ? body.ratings.filter((r): r is string => typeof r === "string")
     : undefined;
+  const theme = typeof body?.theme === "string" ? body.theme : undefined;
 
   const result = await createPlatformTemplate(getServiceClient(), userId ?? null, {
     name,
     description,
     ratings,
+    theme,
   });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
 

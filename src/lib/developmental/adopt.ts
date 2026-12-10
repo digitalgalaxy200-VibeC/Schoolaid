@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { copyTemplateContent } from "./copy";
+import { normalizeDevelopmentalTheme } from "./types";
 
 type Saved<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -24,7 +25,7 @@ export async function adoptPlatformTemplate(
 ): Promise<Saved<{ id: string }>> {
   const { data: source } = await db
     .from("developmental_templates")
-    .select("id, name, description")
+    .select("id, name, description, theme")
     .eq("id", platformTemplateId)
     .eq("is_platform", true)
     .is("deleted_at", null)
@@ -52,6 +53,7 @@ export async function adoptPlatformTemplate(
       description: (source.description as string | null) ?? null,
       is_active: true,
       is_platform: false,
+      theme: normalizeDevelopmentalTheme(source.theme),
       created_by: actorId,
     })
     .select("id")

@@ -10,7 +10,7 @@ import {
   developmentalPreviewData,
 } from "@/components/report-card/preview-data";
 import { DEFAULT_RATING_LABELS, MAX_RATING_OPTIONS, buildCardRows } from "@/lib/developmental/types";
-import type { CardRow } from "@/lib/developmental/types";
+import type { CardRow, DevelopmentalCardTheme } from "@/lib/developmental/types";
 import type { ReportCardDesign } from "@/lib/types/report-card";
 import { DesignPreviewModal } from "@/components/report-card/DesignPreviewModal";
 
@@ -24,6 +24,7 @@ type Template = {
 type PlatformDesign = {
   id: string; name: string; description: string | null;
   is_active: boolean; ratings: string[];
+  theme?: DevelopmentalCardTheme;
   rating_options?: { id: string; label: string; display_order: number; is_active?: boolean }[];
   categories?: Array<{
     id: string;
@@ -47,6 +48,7 @@ export default function TemplateLibraryPage() {
     design?: ReportCardDesign | null;
     ratings?: string[];
     rows?: CardRow[];
+    theme?: DevelopmentalCardTheme;
   } | null>(null);
 
   const [editDesign, setEditDesign] = useState<PlatformDesign | null>(null);
@@ -54,6 +56,7 @@ export default function TemplateLibraryPage() {
     name: "",
     description: "",
     ratings: [] as string[],
+    theme: "classic" as DevelopmentalCardTheme,
   });
   const [savingDesign, setSavingDesign] = useState(false);
 
@@ -87,6 +90,7 @@ export default function TemplateLibraryPage() {
       name: design.name,
       description: design.description ?? "",
       ratings: design.ratings.length ? [...design.ratings] : [...DEFAULT_RATING_LABELS],
+      theme: design.theme ?? "classic",
     });
   };
 
@@ -210,14 +214,17 @@ export default function TemplateLibraryPage() {
                     className="origin-top-left"
                     style={{ transform: "scale(0.28)", width: "357%", height: "357%" }}
                   >
-                    <DevelopmentalCard data={developmentalPreviewData(d.name, d.ratings)} />
+                    <DevelopmentalCard data={developmentalPreviewData(d.name, d.ratings, undefined, d.theme)} />
                   </div>
                 </div>
 
                 <div className="p-4">
                   <div className="flex items-center justify-between mb-1">
                     <h3 className="text-h3 font-bold">{d.name}</h3>
-                    <Badge variant="info">Platform</Badge>
+                    <div className="flex items-center gap-1.5">
+                      {d.theme === "colourful" && <Badge variant="warning">Colourful</Badge>}
+                      <Badge variant="info">Platform</Badge>
+                    </div>
                   </div>
                   {d.description && (
                     <p className="text-small text-text-muted mb-2">{d.description}</p>
@@ -243,6 +250,7 @@ export default function TemplateLibraryPage() {
                           name: d.name,
                           ratings: d.ratings,
                           rows: buildDesignRows(d),
+                          theme: d.theme,
                         })
                       }
                     >
@@ -405,6 +413,20 @@ export default function TemplateLibraryPage() {
             />
           </label>
 
+          <label className="block text-small font-medium text-text-secondary">
+            Card design
+            <select
+              value={editForm.theme}
+              onChange={(e) =>
+                setEditForm((f) => ({ ...f, theme: e.target.value as DevelopmentalCardTheme }))
+              }
+              className="mt-1 w-full px-3 h-11 border border-border rounded-lg bg-surface"
+            >
+              <option value="classic">Classic — original blue card</option>
+              <option value="colourful">Colourful Early Years — colour and icon per area</option>
+            </select>
+          </label>
+
           <div className="space-y-2">
             <p className="text-small font-semibold text-text-primary">Rating columns</p>
             <div className="grid grid-cols-2 gap-2">
@@ -475,6 +497,7 @@ export default function TemplateLibraryPage() {
         design={preview?.design ?? null}
         ratings={preview?.ratings}
         rows={preview?.rows}
+        theme={preview?.theme}
       />
     </div>
   );

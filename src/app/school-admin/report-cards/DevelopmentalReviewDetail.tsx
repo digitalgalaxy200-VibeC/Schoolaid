@@ -19,7 +19,7 @@ type Detail = {
   class: { id: string; name: string; grade: string };
   activeTerm: { id: string; name: string; session_name: string };
   students: Student[];
-  template: { id: string; name: string; categories: Category[]; ratings: RatingOption[] };
+  template: { id: string; name: string; theme?: "classic" | "colourful"; categories: Category[]; ratings: RatingOption[] };
   ratings: { student_id: string; statement_id: string; rating_option_id: string }[];
   attendance: {
     student_id: string;
@@ -206,6 +206,7 @@ export function DevelopmentalReviewDetail({
       teacherRemark: remark,
       principalRemark: manualRemark || generated,
       templateName: template.name,
+      theme: template.theme,
       ratings: template.ratings.map((r) => r.label),
       rows: buildCardRows(template.categories, template.ratings, values),
     };

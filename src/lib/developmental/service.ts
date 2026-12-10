@@ -1,11 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   CardRow,
+  DevelopmentalCardTheme,
   DevelopmentalTemplate,
   RatingValue,
   Statement,
 } from "./types";
-import { DEFAULT_RATING_LABELS, buildCardRows } from "./types";
+import { DEFAULT_RATING_LABELS, buildCardRows, normalizeDevelopmentalTheme } from "./types";
 import type { TemplateInput } from "./validate";
 import { chooseDevelopmentalSource } from "./choice";
 import { copyTemplateContent } from "./copy";
@@ -34,6 +35,7 @@ type TemplateRow = {
   description: string | null;
   is_active: boolean;
   version?: number | null;
+  theme?: string | null;
 };
 
 export async function listTemplates(
@@ -46,6 +48,7 @@ export async function listTemplates(
     description: string | null;
     is_active: boolean;
     version: number;
+    theme: DevelopmentalCardTheme;
     category_count: number;
     statement_count: number;
     /** Classes whose resolved design is this template. */
@@ -55,7 +58,7 @@ export async function listTemplates(
 > {
   const { data: templates } = await db
     .from("developmental_templates")
-    .select("id, name, description, is_active, created_at, version")
+    .select("id, name, description, is_active, created_at, version, theme")
     .eq("school_id", schoolId)
     .eq("is_platform", false)
     .order("created_at");
@@ -108,6 +111,7 @@ export async function listTemplates(
     description: (t.description as string | null) ?? null,
     is_active: Boolean(t.is_active),
     version: Number((t as { version?: number | null }).version ?? 1),
+    theme: normalizeDevelopmentalTheme((t as { theme?: string | null }).theme),
     category_count: (categories ?? []).filter((c) => c.template_id === t.id).length,
     statement_count: statementCount.get(t.id as string) ?? 0,
     class_count: (classesByTemplate.get(t.id as string) ?? []).length,
@@ -169,6 +173,7 @@ async function hydrateTemplate(
     description: template.description,
     is_active: template.is_active,
     version: Number(template.version ?? 1),
+    theme: normalizeDevelopmentalTheme(template.theme),
     categories: (categories ?? []).map((c) => ({
       id: c.id as string,
       name: c.name as string,
@@ -193,7 +198,7 @@ export async function loadTemplate(
 ): Promise<DevelopmentalTemplate | null> {
   const { data: template } = await db
     .from("developmental_templates")
-    .select("id, school_id, name, description, is_active, version")
+    .select("id, school_id, name, description, is_active, version, theme")
     .eq("id", templateId)
     .eq("school_id", schoolId)
     .is("deleted_at", null)
@@ -213,7 +218,7 @@ export async function loadPlatformTemplate(
 ): Promise<DevelopmentalTemplate | null> {
   const { data: template } = await db
     .from("developmental_templates")
-    .select("id, school_id, name, description, is_active, version")
+    .select("id, school_id, name, description, is_active, version, theme")
     .eq("is_platform", true)
     .eq("is_active", true)
     .is("deleted_at", null)
@@ -641,7 +646,7 @@ export async function duplicateTemplate(
 ): Promise<Saved<{ id: string }>> {
   const { data: source } = await db
     .from("developmental_templates")
-    .select("id, name, description, is_platform, school_id")
+    .select("id, name, description, is_platform, school_id, theme")
     .eq("id", sourceId)
     .is("deleted_at", null)
     .maybeSingle();
@@ -663,6 +668,7 @@ export async function duplicateTemplate(
       description: (source.description as string | null) ?? null,
       is_active: true,
       is_platform: false,
+      theme: normalizeDevelopmentalTheme(source.theme),
       created_by: actorId,
     })
     .select("id")
@@ -769,7 +775,7 @@ export async function listPlatformTemplates(db: SupabaseClient) {
 
   const { data: templates } = await db
     .from("developmental_templates")
-    .select("id, name, description, is_active")
+    .select("id, name, description, is_active, theme")
     .eq("is_platform", true)
     .is("deleted_at", null)
     .order("name");
@@ -808,6 +814,7 @@ export async function listPlatformTemplates(db: SupabaseClient) {
     name: t.name as string,
     description: (t.description as string | null) ?? null,
     is_active: Boolean(t.is_active),
+    theme: normalizeDevelopmentalTheme((t as { theme?: string | null }).theme),
     ratings: (options ?? [])
       .filter((o) => o.template_id === t.id)
       .map((o) => o.label as string),
@@ -851,7 +858,12 @@ export { adoptPlatformTemplate } from "./adopt";
 export async function createPlatformTemplate(
   db: SupabaseClient,
   actorId: string | null,
-  input: { name: string; description?: string | null; ratings?: string[] },
+  input: {
+    name: string;
+    description?: string | null;
+    ratings?: string[];
+    theme?: DevelopmentalCardTheme | string | null;
+  },
 ): Promise<Saved<{ id: string }>> {
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Give the design a name." };
@@ -864,6 +876,7 @@ export async function createPlatformTemplate(
       description: input.description?.trim() || null,
       is_active: true,
       is_platform: true,
+      theme: normalizeDevelopmentalTheme(input.theme),
       created_by: actorId,
     })
     .select("id")
@@ -897,7 +910,12 @@ export async function createPlatformTemplate(
 export async function updatePlatformTemplate(
   db: SupabaseClient,
   id: string,
-  input: { name: string; description?: string | null; ratings?: string[] },
+  input: {
+    name: string;
+    description?: string | null;
+    ratings?: string[];
+    theme?: DevelopmentalCardTheme | string | null;
+  },
 ): Promise<Saved<{ id: string }>> {
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Give the design a name." };
@@ -916,6 +934,9 @@ export async function updatePlatformTemplate(
     .update({
       name,
       description: input.description?.trim() || null,
+      ...(input.theme !== undefined
+        ? { theme: normalizeDevelopmentalTheme(input.theme) }
+        : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id);
@@ -1680,6 +1701,7 @@ export type DevelopmentalPublicationCard = {
   student_id: string;
   template_name: string;
   template_version: number | null;
+  theme: DevelopmentalCardTheme;
   publication_version: number;
   status: "active" | "superseded" | "retracted";
   ratings: string[];
@@ -1707,7 +1729,7 @@ export async function loadDevelopmentalPublicationCard(
   const { data } = await db
     .from("developmental_published_cards")
     .select(
-      "id, class_id, student_id, template_name, template_version, publication_version, status, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at, correction_reason, retraction_reason",
+      "id, class_id, student_id, template_name, template_version, theme, publication_version, status, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at, correction_reason, retraction_reason",
     )
     .eq("id", id)
     .eq("school_id", schoolId)
@@ -1722,6 +1744,7 @@ export async function loadDevelopmentalPublicationCard(
     template_name: data.template_name as string,
     template_version:
       data.template_version == null ? null : Number(data.template_version),
+    theme: normalizeDevelopmentalTheme(data.theme),
     publication_version: Number(data.publication_version),
     status: data.status as "active" | "superseded" | "retracted",
     ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
@@ -1751,6 +1774,7 @@ export async function loadPublishedDevelopmentalCard(
   class_id: string;
   template_name: string;
   template_version: number | null;
+  theme: DevelopmentalCardTheme;
   ratings: string[];
   rows: CardRow[];
   attendance: {
@@ -1767,7 +1791,7 @@ export async function loadPublishedDevelopmentalCard(
   const { data } = await db
     .from("developmental_published_cards")
     .select(
-      "class_id, template_name, template_version, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at",
+      "class_id, template_name, template_version, theme, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at",
     )
     .eq("student_id", studentId)
     .eq("term_id", termId)
@@ -1782,6 +1806,7 @@ export async function loadPublishedDevelopmentalCard(
     class_id: data.class_id as string,
     template_name: data.template_name as string,
     template_version: (data.template_version as number | null) ?? null,
+    theme: normalizeDevelopmentalTheme(data.theme),
     ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
     rows: Array.isArray(data.rows) ? (data.rows as CardRow[]) : [],
     attendance:

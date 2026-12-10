@@ -73,6 +73,7 @@ export async function GET(
     session: sessionName,
     term: (term?.name as string | undefined) ?? "",
     template_name: card.template_name,
+    theme: card.theme,
     ratings: card.ratings,
     rows: card.rows,
     attendance: card.attendance,
