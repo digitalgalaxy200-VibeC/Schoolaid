@@ -466,6 +466,7 @@ export default function PrepareReportCardPage() {
       remarks: { teacher: remarks[s.id] || "", admin: adminRemarks[s.id] || null },
       gradingScales: grading,
       isDraft: status !== "published",
+      settings,
     };
   };
 

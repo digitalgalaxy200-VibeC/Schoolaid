@@ -267,8 +267,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           <div style={{ background: "#FFFDF5", border: `1px solid ${C.yellowWarn}`, borderRadius: "6px", padding: "6px 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
             <span style={{ fontSize: "7px", fontWeight: 800, color: C.yellowWarn, display: "block" }}>VACATION</span>
             <span style={{ fontSize: "12px", fontWeight: 800, color: C.textBlack, marginTop: "2px" }}>
-               {/* Use standard placeholder or data if available */}
-               {formatDate(data.termInfo.term.toLowerCase().includes("third") ? "2026-07-24" : "2026-04-17")}
+               {data.settings?.vacation_date ? formatDate(data.settings.vacation_date) : "—"}
             </span>
           </div>
 
@@ -276,7 +275,7 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           <div style={{ background: "#F5FDF7", border: `1px solid ${C.successGreen}`, borderRadius: "6px", padding: "6px 8px", display: "flex", flexDirection: "column", justifyContent: "center" }}>
             <span style={{ fontSize: "7px", fontWeight: 800, color: C.successGreen, display: "block" }}>RESUMPTION</span>
             <span style={{ fontSize: "12px", fontWeight: 800, color: C.textBlack, marginTop: "2px" }}>
-               {formatDate(data.termInfo.term.toLowerCase().includes("third") ? "2026-09-14" : "2026-05-04")}
+               {data.settings?.resumption_date ? formatDate(data.settings.resumption_date) : "—"}
             </span>
           </div>
         </div>
