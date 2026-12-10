@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import {
+  isDevelopmentalLocked,
   resolveDevelopmentalTemplateForClass,
   saveRatings,
 } from "@/lib/developmental/service";
@@ -103,21 +104,47 @@ export async function GET(_request: Request, { params }: Params) {
 
   const { data: students } = await supabase
     .from("students")
-    .select("id, profiles!inner(full_name, is_active)")
+    .select("id, student_id, photo_url, gender, profiles!inner(full_name, is_active)")
     .eq("school_id", school_id)
     .eq("class_id", classId)
     .eq("profiles.is_active", true);
 
   const studentIds = (students ?? []).map((s) => s.id as string);
 
-  const { data: ratingRows } = studentIds.length
-    ? await supabase
-        .from("developmental_ratings")
-        .select("student_id, statement_id, rating_option_id")
+  const [{ data: ratingRows }, { data: attendanceRows }, { data: commentRows }, { data: submission }] =
+    await Promise.all([
+      studentIds.length
+        ? supabase
+            .from("developmental_ratings")
+            .select("student_id, statement_id, rating_option_id")
+            .eq("school_id", school_id)
+            .eq("term_id", term.id)
+            .in("student_id", studentIds)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+      studentIds.length
+        ? supabase
+            .from("attendance_records")
+            .select("student_id, days_school_opened, days_present, days_absent")
+            .eq("school_id", school_id)
+            .eq("term_id", term.id)
+            .in("student_id", studentIds)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+      studentIds.length
+        ? supabase
+            .from("teacher_comments")
+            .select("student_id, comment")
+            .eq("school_id", school_id)
+            .eq("term_id", term.id)
+            .in("student_id", studentIds)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+      supabase
+        .from("developmental_submissions")
+        .select("status, publication_version")
         .eq("school_id", school_id)
+        .eq("class_id", classId)
         .eq("term_id", term.id)
-        .in("student_id", studentIds)
-    : { data: [] as Array<Record<string, unknown>> };
+        .maybeSingle(),
+    ]);
 
   const ratingsByStudent = new Map<string, Record<string, string>>();
   for (const row of ratingRows ?? []) {
@@ -133,6 +160,9 @@ export async function GET(_request: Request, { params }: Params) {
       const values = ratingsByStudent.get(s.id as string) ?? {};
       return {
         student_id: s.id as string,
+        admission_no: (s.student_id as string | null) ?? null,
+        photo_url: (s.photo_url as string | null) ?? null,
+        gender: (s.gender as string | null) ?? null,
         name: ((profile as { full_name?: string } | null)?.full_name as string) ?? "Unnamed student",
         ratings: values,
         completion: completion(template.categories, values),
@@ -150,6 +180,9 @@ export async function GET(_request: Request, { params }: Params) {
       ratings: template.ratings.filter((r) => r.is_active !== false),
     },
     students: roster,
+    attendance: attendanceRows ?? [],
+    remarks: commentRows ?? [],
+    submission: submission ?? null,
   });
 }
 
@@ -179,6 +212,22 @@ export async function POST(request: Request, { params }: Params) {
   const termId = typeof body.term_id === "string" ? body.term_id : "";
   if (!studentId || !termId) {
     return NextResponse.json({ error: "student_id and term_id are required" }, { status: 400 });
+  }
+
+  // Locked while submitted, approved or published — the same rule the academic
+  // card follows. A returned or retracted class is editable again.
+  const { data: submission } = await supabase
+    .from("developmental_submissions")
+    .select("status")
+    .eq("school_id", school_id)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+  if (isDevelopmentalLocked(submission?.status as string | null)) {
+    return NextResponse.json(
+      { error: "This class has been submitted. It is locked until the School Admin returns or publishes it." },
+      { status: 423 },
+    );
   }
 
   const { data: student } = await supabase

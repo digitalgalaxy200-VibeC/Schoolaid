@@ -21,3 +21,19 @@ describe("security headers", () => {
     expect(sent["Permissions-Policy"]).toBe("camera=(), microphone=(), geolocation=()");
   });
 });
+
+describe("retired screens", () => {
+  it("forwards the removed school-admin template picker to report card designs", async () => {
+    const rules = (await nextConfig.redirects?.()) ?? [];
+    const rule = rules.find((entry) => entry.source === "/school-admin/templates");
+    expect(rule).toBeDefined();
+    expect(rule!.destination).toBe("/school-admin/report-cards/designs");
+  });
+
+  it("forwards any sub-path of the retired screen too", async () => {
+    const rules = (await nextConfig.redirects?.()) ?? [];
+    const rule = rules.find((entry) => entry.source === "/school-admin/templates/:path*");
+    expect(rule).toBeDefined();
+    expect(rule!.destination).toBe("/school-admin/report-cards/designs");
+  });
+});

@@ -23,6 +23,29 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/(.*)", headers: SECURITY_HEADERS }];
   },
+
+  /**
+   * Retired screens, forwarded instead of 404ing.
+   *
+   * `/school-admin/templates` was the per-grade-level template picker. It was
+   * removed in favour of the report card designs screen, which does the same job
+   * at section and class level — and handles Early Years. Old bookmarks and
+   * restored tabs still hit the URL, so send them to the replacement.
+   */
+  async redirects() {
+    return [
+      {
+        source: "/school-admin/templates",
+        destination: "/school-admin/report-cards/designs",
+        permanent: false,
+      },
+      {
+        source: "/school-admin/templates/:path*",
+        destination: "/school-admin/report-cards/designs",
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

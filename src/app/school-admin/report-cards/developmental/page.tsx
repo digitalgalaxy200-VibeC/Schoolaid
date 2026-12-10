@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Card, Badge, ConfirmDialog, toast } from "@/components/ui";
+import { Button, Card, Badge, ConfirmDialog, Modal, toast } from "@/components/ui";
 import { MAX_STATEMENTS, DEFAULT_RATING_LABELS, buildCardRows } from "@/lib/developmental/types";
 import type { CardRow } from "@/lib/developmental/types";
 import { DesignPreviewModal } from "@/components/report-card/DesignPreviewModal";
@@ -61,13 +61,38 @@ type PublishingRow = {
   statements: number;
   students: number;
   rated: number;
-  status: "draft" | "published";
+  status:
+    | "draft"
+    | "returned"
+    | "pending_approval"
+    | "approved"
+    | "published"
+    | "retracted";
+  publication_version: number;
   published_at: string | null;
+  submitted_at: string | null;
+  return_reason: string | null;
 };
 
 type PublishingState = {
   term: { id: string; name: string } | null;
   classes: PublishingRow[];
+};
+
+type PublicationVersionRow = {
+  publication_version: number;
+  status: "active" | "superseded" | "retracted";
+  template_name: string;
+  template_version: number | null;
+  issued_at: string | null;
+  issued_by_name: string | null;
+  correction_reason: string | null;
+  superseded_at: string | null;
+  retracted_at: string | null;
+  retraction_reason: string | null;
+  retracted_by_name: string | null;
+  preview_card_id: string;
+  students: number;
 };
 
 type ResolvedClassRow = {
@@ -117,6 +142,25 @@ export default function DevelopmentalTemplatesPage() {
   const [deactivateTarget, setDeactivateTarget] = useState<ApiTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [publishingBusy, setPublishingBusy] = useState<string | null>(null);
+  const [reasonDialog, setReasonDialog] = useState<{
+    classId: string;
+    className: string;
+    action: "publish" | "retract" | "return";
+    version: number;
+  } | null>(null);
+  const [reasonText, setReasonText] = useState("");
+  const [reasonBusy, setReasonBusy] = useState(false);
+  const [historyTarget, setHistoryTarget] = useState<{
+    classId: string;
+    className: string;
+  } | null>(null);
+  const [historyRows, setHistoryRows] = useState<PublicationVersionRow[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyPreview, setHistoryPreview] = useState<{
+    name: string;
+    ratings: string[];
+    rows: CardRow[];
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -317,28 +361,131 @@ export default function DevelopmentalTemplatesPage() {
     }
   };
 
-  const publishClass = async (classId: string, action: "publish" | "unpublish") => {
+  const callPublish = async (
+    classId: string,
+    action: "publish" | "retract",
+    reason: string,
+  ): Promise<boolean> => {
     setPublishingBusy(classId);
     try {
       const res = await fetch("/api/school-admin/developmental/publish", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ class_id: classId, action }),
+        body: JSON.stringify({
+          class_id: classId,
+          action,
+          correction_reason: reason,
+          confirm: true,
+        }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(body.error || "Could not update publishing");
-        return;
+        return false;
       }
       toast.success(
-        action === "publish"
-          ? "Published — students can now download their card"
-          : "Withdrawn from students",
+        action === "retract"
+          ? `Withdrawn — version ${body.publication_version} kept in history`
+          : `Published version ${body.publication_version}`,
       );
       await load();
+      return true;
     } finally {
       setPublishingBusy(null);
     }
+  };
+
+  const callReview = async (
+    classId: string,
+    action: "approve" | "return",
+    reason: string,
+  ): Promise<boolean> => {
+    setPublishingBusy(classId);
+    try {
+      const res = await fetch("/api/school-admin/developmental/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ class_id: classId, action, reason }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not review this class");
+        return false;
+      }
+      toast.success(
+        action === "approve"
+          ? "Approved — ready to publish"
+          : "Returned to the class teacher",
+      );
+      await load();
+      return true;
+    } finally {
+      setPublishingBusy(null);
+    }
+  };
+
+  const openReasonDialog = (
+    row: PublishingRow,
+    action: "publish" | "retract" | "return",
+  ) => {
+    setReasonText("");
+    setReasonDialog({
+      classId: row.class_id,
+      className: row.class_name,
+      action,
+      version: row.publication_version,
+    });
+  };
+
+  const submitReason = async () => {
+    if (!reasonDialog) return;
+    if (reasonText.trim().length < 3) {
+      toast.error("Give a reason of at least 3 characters");
+      return;
+    }
+    setReasonBusy(true);
+    const ok =
+      reasonDialog.action === "return"
+        ? await callReview(reasonDialog.classId, "return", reasonText.trim())
+        : await callPublish(reasonDialog.classId, reasonDialog.action, reasonText.trim());
+    setReasonBusy(false);
+    if (ok) setReasonDialog(null);
+  };
+
+  const openHistory = async (row: PublishingRow) => {
+    if (!publishing?.term) return;
+    setHistoryTarget({ classId: row.class_id, className: row.class_name });
+    setHistoryRows([]);
+    setHistoryLoading(true);
+    try {
+      const res = await fetch(
+        `/api/school-admin/developmental/publications?class_id=${encodeURIComponent(
+          row.class_id,
+        )}&term_id=${encodeURIComponent(publishing.term.id)}`,
+      );
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not load publication history");
+        return;
+      }
+      setHistoryRows(body.publications ?? []);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const previewVersion = async (cardId: string) => {
+    const res = await fetch(`/api/school-admin/developmental/publications/${cardId}`);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.card) {
+      toast.error(body.error || "Could not open that version");
+      return;
+    }
+    setHistoryPreview({
+      name: `${body.card.template_name} · v${body.card.publication_version}`,
+      ratings: body.card.ratings ?? [],
+      rows: body.card.rows ?? [],
+    });
   };
 
   const previewTemplate = async (id: string) => {
@@ -840,9 +987,10 @@ export default function DevelopmentalTemplatesPage() {
       <Card variant="default" className="space-y-3">
         <h2 className="text-h3 font-semibold">Publishing to students</h2>
         <p className="text-small text-text-secondary">
-          A published card appears in the student portal, ready to download. Publishing
-          freezes the card, so editing a template later does not change one already issued.
-          If ticks change after publishing, publish again to update students.
+          The class teacher submits the assessment, you approve it, then publish it to students.
+          The same review is available from <strong>Report Cards → click the class</strong>, exactly
+          like other classes. Publishing freezes each card. A correction issues a new version; the
+          previous version is kept in History and is never deleted.
         </p>
 
         {!publishing?.term ? (
@@ -857,11 +1005,30 @@ export default function DevelopmentalTemplatesPage() {
             <ul className="divide-y divide-border">
               {publishing.classes.map((row) => {
                 const total = row.statements * row.students;
-                const published = row.status === "published";
+                const isPublished = row.status === "published";
+                const isRetracted = row.status === "retracted";
+                const isPending = row.status === "pending_approval";
+                const isApproved = row.status === "approved";
+                const isReturned = row.status === "returned";
+                const badge =
+                  isPublished
+                    ? { variant: "success" as const, label: `Active v${row.publication_version}` }
+                    : isRetracted
+                      ? {
+                          variant: "warning" as const,
+                          label: `Retracted v${row.publication_version}`,
+                        }
+                      : isPending
+                        ? { variant: "info" as const, label: "Submitted" }
+                        : isApproved
+                          ? { variant: "success" as const, label: "Approved" }
+                          : isReturned
+                            ? { variant: "warning" as const, label: "Returned" }
+                            : { variant: "default" as const, label: "Waiting for teacher" };
                 return (
                   <li
                     key={row.class_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-3"
+                    className="flex flex-wrap items-center justify-between gap-3 py-3"
                   >
                     <div className="min-w-0">
                       <p className="text-body font-semibold text-text-primary">
@@ -869,25 +1036,88 @@ export default function DevelopmentalTemplatesPage() {
                       </p>
                       <p className="text-caption text-text-muted">
                         {row.template_name} · {row.students} students · {row.rated}/{total} ticks
-                        {published && row.published_at
-                          ? ` · published ${new Date(row.published_at).toLocaleDateString()}`
+                        {row.publication_version > 0 ? ` · v${row.publication_version}` : ""}
+                        {isPublished && row.published_at
+                          ? ` · issued ${new Date(row.published_at).toLocaleDateString()}`
+                          : ""}
+                        {isPending && row.submitted_at
+                          ? ` · submitted ${new Date(row.submitted_at).toLocaleDateString()}`
                           : ""}
                       </p>
+                      {isReturned && row.return_reason && (
+                        <p className="text-caption text-warning">
+                          Returned: {row.return_reason}
+                        </p>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={published ? "success" : "default"}>
-                        {published ? "Published" : "Not published"}
-                      </Badge>
-                      <Button
-                        variant={published ? "secondary" : "primary"}
-                        size="sm"
-                        loading={publishingBusy === row.class_id}
-                        onClick={() =>
-                          void publishClass(row.class_id, published ? "unpublish" : "publish")
-                        }
-                      >
-                        {published ? "Withdraw" : "Publish"}
-                      </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={badge.variant}>{badge.label}</Badge>
+
+                      {isPending && (
+                        <>
+                          <Button
+                            size="sm"
+                            loading={publishingBusy === row.class_id}
+                            onClick={() => void callReview(row.class_id, "approve", "")}
+                          >
+                            Approve
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-error"
+                            onClick={() => openReasonDialog(row, "return")}
+                          >
+                            Return
+                          </Button>
+                        </>
+                      )}
+
+                      {isApproved && (
+                        <Button
+                          size="sm"
+                          loading={publishingBusy === row.class_id}
+                          onClick={() => void callPublish(row.class_id, "publish", "")}
+                        >
+                          {row.publication_version > 0 ? "Publish reissue" : "Publish"}
+                        </Button>
+                      )}
+
+                      {isPublished && (
+                        <>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openReasonDialog(row, "publish")}
+                          >
+                            Publish correction
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-error"
+                            onClick={() => openReasonDialog(row, "retract")}
+                          >
+                            Retract
+                          </Button>
+                        </>
+                      )}
+
+                      {isRetracted && (
+                        <span className="text-caption text-text-muted">
+                          Waiting for the teacher to resubmit
+                        </span>
+                      )}
+
+                      {row.publication_version > 0 && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void openHistory(row)}
+                        >
+                          History
+                        </Button>
+                      )}
                     </div>
                   </li>
                 );
@@ -904,6 +1134,144 @@ export default function DevelopmentalTemplatesPage() {
         name={previewDesign?.name ?? "Early Years Developmental Assessment"}
         ratings={previewDesign?.ratings}
         rows={previewRows}
+      />
+
+      <Modal
+        isOpen={!!reasonDialog}
+        onClose={() => {
+          if (!reasonBusy) setReasonDialog(null);
+        }}
+        title={
+          reasonDialog?.action === "return"
+            ? "Return to the teacher?"
+            : reasonDialog?.action === "retract"
+              ? "Withdraw this report card?"
+              : (reasonDialog?.version ?? 0) > 0
+                ? "Publish a new version?"
+                : "Publish this report card?"
+        }
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setReasonDialog(null)}
+              disabled={reasonBusy}
+            >
+              Cancel
+            </Button>
+            <Button onClick={() => void submitReason()} loading={reasonBusy}>
+              {reasonDialog?.action === "return"
+                ? "Return"
+                : reasonDialog?.action === "retract"
+                  ? "Withdraw"
+                  : "Publish version"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-small text-text-secondary">
+            {reasonDialog?.action === "return"
+              ? "The class teacher can edit again and resubmit. They will see your reason."
+              : reasonDialog?.action === "retract"
+                ? `Version ${reasonDialog.version} stays in your history but disappears from parents.`
+                : (reasonDialog?.version ?? 0) > 0
+                  ? `This issues a new version and makes it the card parents see. Version ${reasonDialog?.version} is kept as superseded.`
+                  : "This issues version 1 and makes it available to parents."}
+          </p>
+          {reasonDialog?.action === "return" ||
+          reasonDialog?.action === "retract" ||
+          (reasonDialog?.version ?? 0) > 0 ? (
+            <label className="block text-small font-medium text-text-secondary">
+              Reason
+              <textarea
+                value={reasonText}
+                onChange={(e) => setReasonText(e.target.value)}
+                rows={3}
+                placeholder={
+                  reasonDialog?.action === "return"
+                    ? "What should the teacher correct?"
+                    : reasonDialog?.action === "retract"
+                      ? "Why is this card being withdrawn?"
+                      : "What changed?"
+                }
+                className="mt-1 w-full px-3 py-2 border border-border rounded-lg bg-surface text-small"
+              />
+              <span className="mt-1 block text-caption text-text-muted">
+                At least 3 characters.
+              </span>
+            </label>
+          ) : null}
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={!!historyTarget}
+        onClose={() => setHistoryTarget(null)}
+        title={`Publication history — ${historyTarget?.className ?? ""}`}
+        size="lg"
+      >
+        {historyLoading ? (
+          <p className="text-small text-text-muted">Loading…</p>
+        ) : historyRows.length === 0 ? (
+          <p className="text-small text-text-muted">No publications yet.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {historyRows.map((version) => (
+              <li key={version.publication_version} className="space-y-1 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-body font-semibold text-text-primary">
+                    v{version.publication_version}
+                  </span>
+                  <Badge variant={version.status === "active" ? "success" : "default"}>
+                    {version.status}
+                  </Badge>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void previewVersion(version.preview_card_id)}
+                  >
+                    View
+                  </Button>
+                </div>
+                <p className="text-caption text-text-muted">
+                  {version.template_name}
+                  {version.template_version ? ` · template v${version.template_version}` : ""}
+                  {" · "}
+                  {version.students} student{version.students === 1 ? "" : "s"}
+                  {version.issued_at
+                    ? ` · issued ${new Date(version.issued_at).toLocaleString()}`
+                    : ""}
+                  {version.issued_by_name ? ` by ${version.issued_by_name}` : ""}
+                </p>
+                {version.correction_reason && (
+                  <p className="text-caption text-text-secondary">
+                    Reason: {version.correction_reason}
+                  </p>
+                )}
+                {version.status === "retracted" && (
+                  <p className="text-caption text-error">
+                    Retracted
+                    {version.retracted_at
+                      ? ` ${new Date(version.retracted_at).toLocaleString()}`
+                      : ""}
+                    {version.retracted_by_name ? ` by ${version.retracted_by_name}` : ""}
+                    {version.retraction_reason ? ` — ${version.retraction_reason}` : ""}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Modal>
+
+      <DesignPreviewModal
+        open={!!historyPreview}
+        onClose={() => setHistoryPreview(null)}
+        kind="developmental"
+        name={historyPreview?.name ?? "Published card"}
+        ratings={historyPreview?.ratings}
+        rows={historyPreview?.rows ?? []}
       />
 
       <ConfirmDialog

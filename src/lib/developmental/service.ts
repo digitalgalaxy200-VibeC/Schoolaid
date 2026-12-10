@@ -1050,6 +1050,10 @@ async function resolveTermDates(
  * The card is frozen here: each student gets their own row with the statement
  * text, the ticked column and the attendance as they are today. Editing the
  * template afterwards changes future cards, never an issued one.
+ *
+ * Republishing does NOT replace the old card. The database function keeps it as
+ * `superseded`, marks it with the correction reason, and inserts the next
+ * publication version. `reason` is required by the API on a correction.
  */
 export async function publishDevelopmental(
   db: SupabaseClient,
@@ -1057,7 +1061,8 @@ export async function publishDevelopmental(
   classId: string,
   termId: string,
   actorId: string | null,
-): Promise<Saved<{ students: number }>> {
+  reason: string | null = null,
+): Promise<Saved<{ students: number; publicationVersion: number }>> {
   const resolved = await resolveDevelopmentalTemplateForClass(db, schoolId, classId);
   if (!resolved) {
     return { ok: false, error: "This class does not use a developmental report card." };
@@ -1159,97 +1164,187 @@ export async function publishDevelopmental(
     (adminRows ?? []).map((r) => [r.student_id as string, (r.comment as string | null) ?? null]),
   );
 
-  const now = new Date().toISOString();
-  const { data: submission, error: submissionError } = await db
-    .from("developmental_submissions")
-    .upsert(
-      {
-        school_id: schoolId,
-        class_id: classId,
-        term_id: termId,
-        template_id: templateId,
-        template_version: template.version ?? null,
-        status: "published",
-        published_by: actorId,
-        published_at: now,
-        updated_at: now,
-      },
-      { onConflict: "school_id,class_id,term_id" },
-    )
-    .select("id")
-    .single();
-
-  if (submissionError || !submission) {
-    return { ok: false, error: submissionError?.message ?? "Could not publish this class." };
-  }
-
-  // Replace any previous issue for these students so the unique (student, term)
-  // constraint holds when a class is published twice in one term.
-  await db
-    .from("developmental_published_cards")
-    .delete()
-    .eq("school_id", schoolId)
-    .eq("term_id", termId)
-    .in("student_id", studentIds);
-
   const cards = students.map((student) => ({
-    school_id: schoolId,
-    submission_id: submission.id as string,
     student_id: student.id,
-    term_id: termId,
-    class_id: classId,
-    template_name: template.name,
-    template_version: template.version ?? null,
-    ratings: ratings.map((r) => r.label),
-    rows: buildCardRows(template.categories, ratings, valuesByStudent.get(student.id) ?? {}),
+    ratings: ratings.map((rating) => rating.label),
+    rows: buildCardRows(
+      template.categories,
+      ratings,
+      valuesByStudent.get(student.id) ?? {},
+    ),
     attendance: attendanceByStudent.get(student.id) ?? null,
     teacher_remark: teacherByStudent.get(student.id) ?? null,
     principal_remark: adminByStudent.get(student.id) ?? null,
     vacation: dates.vacation,
     resumption: dates.resumption,
-    published_at: now,
   }));
 
-  const { error: cardError } = await db.from("developmental_published_cards").insert(cards);
-  if (cardError) return { ok: false, error: cardError.message };
+  const { data, error } = await db.rpc("issue_developmental_publication", {
+    p_school_id: schoolId,
+    p_class_id: classId,
+    p_term_id: termId,
+    p_template_id: templateId,
+    p_template_name: template.name,
+    p_template_version: template.version ?? null,
+    p_cards: cards,
+    p_reason: reason && reason.trim() ? reason.trim() : null,
+    p_actor: actorId,
+  });
 
-  return { ok: true, value: { students: cards.length } };
+  if (error) return { ok: false, error: error.message };
+  return {
+    ok: true,
+    value: { students: cards.length, publicationVersion: Number(data) },
+  };
 }
 
-/** Withdraws a class's developmental card from students. */
-export async function unpublishDevelopmental(
+/**
+ * Withdraws a class's card from parents WITHOUT deleting it.
+ *
+ * The snapshot becomes `retracted` — still visible to administrators, no longer
+ * visible to parents — and the reason, actor and timestamp are recorded.
+ */
+export async function retractDevelopmental(
   db: SupabaseClient,
   schoolId: string,
   classId: string,
   termId: string,
-): Promise<Saved<{ unpublished: boolean }>> {
-  const { data: submission } = await db
+  actorId: string | null,
+  reason: string,
+): Promise<Saved<{ publicationVersion: number }>> {
+  const { data, error } = await db.rpc("retract_developmental_publication", {
+    p_school_id: schoolId,
+    p_class_id: classId,
+    p_term_id: termId,
+    p_actor: actorId,
+    p_reason: reason.trim(),
+  });
+
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, value: { publicationVersion: Number(data) } };
+}
+
+/**
+ * A developmental submission is locked to the teacher once it leaves draft:
+ * pending approval, approved, or already published. A returned class is editable
+ * again; so is a retracted one, so a correction can be submitted.
+ */
+export function isDevelopmentalLocked(status: string | null | undefined): boolean {
+  return status === "pending_approval" || status === "approved" || status === "published";
+}
+
+/** Moves a class from draft/returned to the School Admin's approval queue. */
+export async function submitDevelopmentalForApproval(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+): Promise<Saved<{ status: string }>> {
+  const { data: current } = await db
     .from("developmental_submissions")
-    .select("id")
+    .select("status")
     .eq("school_id", schoolId)
     .eq("class_id", classId)
     .eq("term_id", termId)
     .maybeSingle();
 
-  if (!submission) return { ok: true, value: { unpublished: false } };
+  const status = (current?.status as string | null) ?? "draft";
+  if (status === "published") {
+    return { ok: false, error: "This class is already published. Retract it before submitting again." };
+  }
+  if (status === "pending_approval") {
+    return { ok: false, error: "This class is already waiting for approval." };
+  }
+  if (status === "approved") {
+    return { ok: false, error: "This class is already approved and waiting to be published." };
+  }
 
-  await db
-    .from("developmental_published_cards")
-    .delete()
-    .eq("submission_id", submission.id as string);
+  const now = new Date().toISOString();
+  const { error } = await db.from("developmental_submissions").upsert(
+    {
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      status: "pending_approval",
+      submitted_at: now,
+      reviewed_by: null,
+      reviewed_at: null,
+      return_reason: null,
+      updated_at: now,
+    },
+    { onConflict: "school_id,class_id,term_id" },
+  );
+  if (error) return { ok: false, error: error.message };
 
+  if (actorId) {
+    await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: "developmental_submit",
+      details: { previous_status: status },
+    });
+  }
+
+  return { ok: true, value: { status: "pending_approval" } };
+}
+
+/** Approves or returns a submitted class. */
+export async function reviewDevelopmentalSubmission(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+  actorId: string | null,
+  action: "approve" | "return",
+  reason?: string | null,
+): Promise<Saved<{ status: string }>> {
+  const { data: current } = await db
+    .from("developmental_submissions")
+    .select("status")
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .maybeSingle();
+
+  if (current?.status !== "pending_approval") {
+    return { ok: false, error: "Only a submitted class can be approved or returned." };
+  }
+
+  const trimmed = (reason ?? "").trim();
+  if (action === "return" && trimmed.length < 3) {
+    return { ok: false, error: "Give a reason of at least 3 characters when returning a class." };
+  }
+
+  const now = new Date().toISOString();
   const { error } = await db
     .from("developmental_submissions")
     .update({
-      status: "draft",
-      published_by: null,
-      published_at: null,
-      updated_at: new Date().toISOString(),
+      status: action === "approve" ? "approved" : "returned",
+      reviewed_by: actorId,
+      reviewed_at: now,
+      return_reason: action === "return" ? trimmed : null,
+      updated_at: now,
     })
-    .eq("id", submission.id as string);
-
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId);
   if (error) return { ok: false, error: error.message };
-  return { ok: true, value: { unpublished: true } };
+
+  if (actorId) {
+    await db.from("report_card_audit_logs").insert({
+      school_id: schoolId,
+      class_id: classId,
+      term_id: termId,
+      user_id: actorId,
+      action: action === "approve" ? "developmental_approve" : "developmental_return",
+      details: action === "return" ? { reason: trimmed } : null,
+    });
+  }
+
+  return { ok: true, value: { status: action === "approve" ? "approved" : "returned" } };
 }
 
 /** The publish state and fill level of every developmental class this term. */
@@ -1265,8 +1360,17 @@ export async function listDevelopmentalPublishing(
     statements: number;
     students: number;
     rated: number;
-    status: "draft" | "published";
+    status:
+      | "draft"
+      | "returned"
+      | "pending_approval"
+      | "approved"
+      | "published"
+      | "retracted";
+    publication_version: number;
     published_at: string | null;
+    submitted_at: string | null;
+    return_reason: string | null;
   }>;
 }> {
   const { data: term } = await db
@@ -1345,17 +1449,29 @@ export async function listDevelopmentalPublishing(
     studentsByClass.set(key, list);
   }
 
-  const submissionsByClass = new Map<string, { status: string; published_at: string | null }>();
+  const submissionsByClass = new Map<
+    string,
+    {
+      status: string;
+      publication_version: number;
+      published_at: string | null;
+      submitted_at: string | null;
+      return_reason: string | null;
+    }
+  >();
   if (term?.id) {
     const { data: submissions } = await db
       .from("developmental_submissions")
-      .select("class_id, status, published_at")
+      .select("class_id, status, publication_version, published_at, submitted_at, return_reason")
       .eq("school_id", schoolId)
       .eq("term_id", term.id);
     for (const submission of submissions ?? []) {
       submissionsByClass.set(submission.class_id as string, {
         status: submission.status as string,
+        publication_version: Number(submission.publication_version ?? 0),
         published_at: (submission.published_at as string | null) ?? null,
+        submitted_at: (submission.submitted_at as string | null) ?? null,
+        return_reason: (submission.return_reason as string | null) ?? null,
       });
     }
   }
@@ -1395,13 +1511,180 @@ export async function listDevelopmentalPublishing(
           statements: statementCount.get(templateId) ?? 0,
           students: (studentsByClass.get(assignment.class_id) ?? []).length,
           rated: ratedByClass.get(assignment.class_id) ?? 0,
-          status: (submission?.status === "published" ? "published" : "draft") as
+          status: (submission?.status ?? "draft") as
             | "draft"
-            | "published",
+            | "returned"
+            | "pending_approval"
+            | "approved"
+            | "published"
+            | "retracted",
+          publication_version: submission?.publication_version ?? 0,
           published_at: submission?.published_at ?? null,
+          submitted_at: submission?.submitted_at ?? null,
+          return_reason: submission?.return_reason ?? null,
         };
       })
       .sort((a, b) => a.class_name.localeCompare(b.class_name)),
+  };
+}
+
+export type DevelopmentalPublicationVersion = {
+  publication_version: number;
+  status: "active" | "superseded" | "retracted";
+  template_name: string;
+  template_version: number | null;
+  issued_at: string | null;
+  issued_by_name: string | null;
+  correction_reason: string | null;
+  superseded_at: string | null;
+  retracted_at: string | null;
+  retraction_reason: string | null;
+  retracted_by_name: string | null;
+  /** A frozen card from this version, for the admin preview. */
+  preview_card_id: string;
+  students: number;
+};
+
+/**
+ * Every issued version of a class's card for one term, newest first.
+ *
+ * Nothing is reconstructed: each row is the snapshot exactly as it was issued.
+ * Superseded and retracted versions stay here for administrators.
+ */
+export async function listDevelopmentalPublicationHistory(
+  db: SupabaseClient,
+  schoolId: string,
+  classId: string,
+  termId: string,
+): Promise<DevelopmentalPublicationVersion[]> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select(
+      "id, publication_version, status, template_name, template_version, published_at, issued_by, correction_reason, superseded_at, retracted_at, retraction_reason, retracted_by",
+    )
+    .eq("school_id", schoolId)
+    .eq("class_id", classId)
+    .eq("term_id", termId)
+    .order("publication_version", { ascending: false });
+
+  if (!data?.length) return [];
+
+  const userIds = [
+    ...new Set(
+      data
+        .flatMap((row) => [row.issued_by, row.retracted_by])
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+  const names = new Map<string, string>();
+  if (userIds.length) {
+    const { data: profiles } = await db
+      .from("profiles")
+      .select("id, full_name")
+      .in("id", userIds);
+    for (const profile of profiles ?? []) {
+      names.set(profile.id as string, profile.full_name as string);
+    }
+  }
+
+  const byVersion = new Map<number, DevelopmentalPublicationVersion>();
+  for (const row of data) {
+    const version = Number(row.publication_version);
+    const existing = byVersion.get(version);
+    if (!existing) {
+      byVersion.set(version, {
+        publication_version: version,
+        status: row.status as "active" | "superseded" | "retracted",
+        template_name: row.template_name as string,
+        template_version:
+          row.template_version == null ? null : Number(row.template_version),
+        issued_at: (row.published_at as string | null) ?? null,
+        issued_by_name: row.issued_by ? names.get(row.issued_by as string) ?? null : null,
+        correction_reason: (row.correction_reason as string | null) ?? null,
+        superseded_at: (row.superseded_at as string | null) ?? null,
+        retracted_at: (row.retracted_at as string | null) ?? null,
+        retraction_reason: (row.retraction_reason as string | null) ?? null,
+        retracted_by_name: row.retracted_by
+          ? names.get(row.retracted_by as string) ?? null
+          : null,
+        preview_card_id: row.id as string,
+        students: 1,
+      });
+    } else {
+      existing.students += 1;
+    }
+  }
+
+  return [...byVersion.values()].sort(
+    (a, b) => b.publication_version - a.publication_version,
+  );
+}
+
+export type DevelopmentalPublicationCard = {
+  id: string;
+  class_id: string;
+  student_id: string;
+  template_name: string;
+  template_version: number | null;
+  publication_version: number;
+  status: "active" | "superseded" | "retracted";
+  ratings: string[];
+  rows: CardRow[];
+  attendance: {
+    daysOpened: number | null;
+    daysPresent: number | null;
+    daysAbsent: number | null;
+  } | null;
+  teacher_remark: string | null;
+  principal_remark: string | null;
+  vacation: string | null;
+  resumption: string | null;
+  published_at: string;
+  correction_reason: string | null;
+  retraction_reason: string | null;
+};
+
+/** One frozen card by id, for an administrator viewing an old version. */
+export async function loadDevelopmentalPublicationCard(
+  db: SupabaseClient,
+  schoolId: string,
+  id: string,
+): Promise<DevelopmentalPublicationCard | null> {
+  const { data } = await db
+    .from("developmental_published_cards")
+    .select(
+      "id, class_id, student_id, template_name, template_version, publication_version, status, ratings, rows, attendance, teacher_remark, principal_remark, vacation, resumption, published_at, correction_reason, retraction_reason",
+    )
+    .eq("id", id)
+    .eq("school_id", schoolId)
+    .maybeSingle();
+
+  if (!data) return null;
+
+  return {
+    id: data.id as string,
+    class_id: data.class_id as string,
+    student_id: data.student_id as string,
+    template_name: data.template_name as string,
+    template_version:
+      data.template_version == null ? null : Number(data.template_version),
+    publication_version: Number(data.publication_version),
+    status: data.status as "active" | "superseded" | "retracted",
+    ratings: Array.isArray(data.ratings) ? (data.ratings as string[]) : [],
+    rows: Array.isArray(data.rows) ? (data.rows as CardRow[]) : [],
+    attendance:
+      (data.attendance as {
+        daysOpened: number | null;
+        daysPresent: number | null;
+        daysAbsent: number | null;
+      } | null) ?? null,
+    teacher_remark: (data.teacher_remark as string | null) ?? null,
+    principal_remark: (data.principal_remark as string | null) ?? null,
+    vacation: (data.vacation as string | null) ?? null,
+    resumption: (data.resumption as string | null) ?? null,
+    published_at: data.published_at as string,
+    correction_reason: (data.correction_reason as string | null) ?? null,
+    retraction_reason: (data.retraction_reason as string | null) ?? null,
   };
 }
 
@@ -1434,6 +1717,9 @@ export async function loadPublishedDevelopmentalCard(
     )
     .eq("student_id", studentId)
     .eq("term_id", termId)
+    .eq("status", "active")
+    .order("publication_version", { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   if (!data) return null;
@@ -1466,6 +1752,7 @@ export async function listPublishedDevelopmentalTermIds(
   const { data } = await db
     .from("developmental_published_cards")
     .select("term_id")
-    .eq("student_id", studentId);
+    .eq("student_id", studentId)
+    .eq("status", "active");
   return new Set((data ?? []).map((row) => row.term_id as string));
 }
