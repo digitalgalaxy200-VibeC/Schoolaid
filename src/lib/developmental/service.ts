@@ -1015,14 +1015,20 @@ async function listClassStudents(
   db: SupabaseClient,
   schoolId: string,
   classId: string,
-): Promise<Array<{ id: string }>> {
+): Promise<Array<{ id: string; name: string | null }>> {
   const { data } = await db
     .from("students")
-    .select("id, profiles!inner(is_active)")
+    .select("id, profiles!inner(is_active, full_name)")
     .eq("school_id", schoolId)
     .eq("class_id", classId)
     .eq("profiles.is_active", true);
-  return (data ?? []).map((s) => ({ id: s.id as string }));
+  return (data ?? []).map((s) => {
+    const profile = Array.isArray(s.profiles) ? s.profiles[0] : s.profiles;
+    return {
+      id: s.id as string,
+      name: (profile as { full_name?: string | null } | null)?.full_name ?? null,
+    };
+  });
 }
 
 /** The term's vacation and resumption dates, from the class's fee section. */
@@ -1205,6 +1211,7 @@ export async function publishDevelopmental(
           ratings,
           values,
           attendance: attendanceByStudent.get(student.id) ?? null,
+          childName: student.name,
         }),
       vacation: dates.vacation,
       resumption: dates.resumption,
