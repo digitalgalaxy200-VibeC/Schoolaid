@@ -111,15 +111,24 @@ export async function GET(_request: Request, { params }: Params) {
 
   const studentIds = (students ?? []).map((s) => s.id as string);
 
+  // Only ratings that belong to the class's CURRENT template may reach the sheet.
+  // A class whose template was switched can still hold rows pointing at the old
+  // template's statement ids; posting those back would be rejected as smuggled
+  // statements, and they would show in the UI as invisible stale ticks.
+  const statementIds = visibleCategories(template.categories)
+    .flatMap((category) => category.statements.map((statement) => statement.id))
+    .filter((id): id is string => Boolean(id));
+
   const [{ data: ratingRows }, { data: attendanceRows }, { data: commentRows }, { data: submission }] =
     await Promise.all([
-      studentIds.length
+      studentIds.length && statementIds.length
         ? supabase
             .from("developmental_ratings")
             .select("student_id, statement_id, rating_option_id")
             .eq("school_id", school_id)
             .eq("term_id", term.id)
             .in("student_id", studentIds)
+            .in("statement_id", statementIds)
         : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
       studentIds.length
         ? supabase

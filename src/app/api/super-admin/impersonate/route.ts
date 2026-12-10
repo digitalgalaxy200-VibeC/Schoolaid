@@ -170,16 +170,16 @@ export async function POST(request: Request) {
   // restore it and so re-targeting can prove super-admin identity. Never
   // overwrite it: that keeps the true originator, not a nested impersonation.
   const rawCookies = request.headers.get("cookie") || "";
-  const existingBackup = rawCookies
-    .split("; ")
-    .find((row) => row.startsWith("schoolaid-super-session="));
   const originalSession = rawCookies
     .split("; ")
     .find((row) => row.startsWith("schoolaid-session="))
     ?.slice("schoolaid-session=".length);
 
-  if (!existingBackup && originalSession && !current?.impersonated) {
-    // First level: Super Admin → school role. Preserve the true originator.
+  if (originalSession && !current?.impersonated) {
+    // First level: Super Admin → school role. ALWAYS refresh the backup from the
+    // genuine session just verified. An older backup can be expired or signed
+    // for a previous login; keeping it is what made the teacher switch return
+    // 401 while the school view still worked.
     response.cookies.set("schoolaid-super-session", originalSession, {
       httpOnly: true,
       secure: true,
@@ -187,6 +187,8 @@ export async function POST(request: Request) {
       maxAge: 24 * 60 * 60,
       path: "/",
     });
+    // A first-level impersonation has no parent inside this chain.
+    response.cookies.delete("schoolaid-prev-session");
   } else if (current?.impersonated && originalSession) {
     // Nested level: school_admin → teacher inside the same impersonation.
     // Save the immediate parent so Exit returns to the school admin view first.
