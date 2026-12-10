@@ -218,3 +218,44 @@ describe("DevelopmentalCard — 25-statement cap", () => {
     }
   });
 });
+
+describe("DevelopmentalCard — emoji in a category name", () => {
+  const named: Category[] = [
+    {
+      id: "n1",
+      name: "🔢 Numeracy",
+      display_order: 0,
+      is_active: true,
+      statements: [{ id: "n1s", text: "Counts", display_order: 0, is_active: true }],
+    },
+    {
+      id: "n2",
+      name: "💬 Communication Skills",
+      display_order: 1,
+      is_active: true,
+      statements: [{ id: "n2s", text: "Talks", display_order: 0, is_active: true }],
+    },
+    {
+      id: "n3",
+      name: "🧼 Health & Self-Care",
+      display_order: 2,
+      is_active: true,
+      statements: [{ id: "n3s", text: "Washes", display_order: 0, is_active: true }],
+    },
+  ];
+  const rows = buildCardRows(named, ratings, { n1s: "always", n2s: "sometimes", n3s: "never" });
+  const rendered = render(cardData(rows, "colourful"));
+
+  it("prints the name's own emoji once, not twice", () => {
+    expect((rendered.match(/🔢/g) ?? []).length).toBe(1);
+    expect((rendered.match(/💬/g) ?? []).length).toBe(1);
+    expect((rendered.match(/🧼/g) ?? []).length).toBe(1);
+  });
+
+  it("still applies the category colour", () => {
+    const lower = rendered.toLowerCase();
+    expect(lower).toContain("#b45309"); // Numeracy
+    expect(lower).toContain("#4338ca"); // Communication Skills
+    expect(lower).toContain("#0f766e"); // Health & Self-Care
+  });
+});

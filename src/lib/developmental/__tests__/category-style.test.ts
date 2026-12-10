@@ -28,7 +28,16 @@ describe("categoryKey", () => {
     expect(categoryKey("Personal, Social and Emotional")).toBe("social");
     expect(categoryKey("Music and Drama")).toBe("arts");
     expect(categoryKey("Motor Skills")).toBe("physical");
-    expect(categoryKey("Health and Hygiene")).toBe("physical");
+    expect(categoryKey("Health and Hygiene")).toBe("selfcare");
+    expect(categoryKey("Communication Skills")).toBe("communication");
+    expect(categoryKey("Health & Self-Care")).toBe("selfcare");
+    expect(categoryKey("Physical Development")).toBe("physical");
+    expect(categoryKey("Personal, Social & Emotional Development")).toBe("social");
+  });
+
+  it("keeps the original names on their original identities", () => {
+    expect(categoryKey("English Language and Communication")).toBe("english");
+    expect(categoryKey("Physical and Health Education")).toBe("physical");
   });
 
   it("returns null for a category it does not know", () => {
@@ -58,6 +67,18 @@ describe("categoryAccent", () => {
   it("gives every category a distinct colour", () => {
     const colours = Object.values(STANDARD_CATEGORY_ACCENTS).map((a) => a.color);
     expect(new Set(colours).size).toBe(colours.length);
+  });
+
+  it("gives Communication and Health & Self-Care their own icon and colour", () => {
+    const communication = categoryAccent("Communication Skills");
+    expect(communication.key).toBe("communication");
+    expect(communication.emoji).toContain("💬");
+    expect(communication.color).toBe("#4338CA");
+
+    const selfcare = categoryAccent("Health & Self-Care");
+    expect(selfcare.key).toBe("selfcare");
+    expect(selfcare.emoji).toContain("🧼");
+    expect(selfcare.color).toBe("#0F766E");
   });
 
   it("falls back deterministically for a school-specific category", () => {
