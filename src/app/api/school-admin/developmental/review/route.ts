@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
-import { reviewDevelopmentalSubmission } from "@/lib/developmental/service";
+import { reviewDevelopmentalSubmission, approveAndPublishDevelopmental } from "@/lib/developmental/service";
 
 /**
  * POST /api/school-admin/developmental/review
@@ -49,13 +49,28 @@ export async function POST(request: Request) {
     termId = term.id as string;
   }
 
+  if (action === "approve") {
+    const approved = await approveAndPublishDevelopmental(
+      supabase,
+      school_id,
+      classId,
+      termId,
+      userId ?? null,
+    );
+    if (!approved.ok) return NextResponse.json({ error: approved.error }, { status: 400 });
+    return NextResponse.json({
+      status: "published",
+      publication_version: approved.value.publicationVersion,
+    });
+  }
+
   const result = await reviewDevelopmentalSubmission(
     supabase,
     school_id,
     classId,
     termId,
     userId ?? null,
-    action,
+    "return",
     reason,
   );
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });

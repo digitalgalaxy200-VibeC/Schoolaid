@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, ConfirmDialog, Modal, toast } from "@/components/ui";
+import { Badge, Button, Card, Modal, toast } from "@/components/ui";
 import { DevelopmentalCard, type DevelopmentalCardData } from "@/components/developmental/DevelopmentalCard";
 import { buildCardRows, type Category, type RatingOption } from "@/lib/developmental/types";
 
@@ -79,7 +79,6 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
   const [openId, setOpenId] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
-  const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
@@ -251,7 +250,6 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
         return;
       }
       toast.success("Submitted for approval");
-      setConfirmSubmit(false);
       await load();
     } finally {
       setSubmitting(false);
@@ -494,7 +492,7 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
         <div className="flex items-center gap-2">
           <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
           {canSubmit && (
-            <Button size="sm" onClick={() => setConfirmSubmit(true)} loading={submitting}>
+            <Button size="sm" onClick={() => void submitForApproval()} loading={submitting}>
               Submit for approval
             </Button>
           )}
@@ -624,17 +622,6 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
           {cardData ? <DevelopmentalCard data={cardData} /> : null}
         </div>
       </Modal>
-
-      <ConfirmDialog
-        open={confirmSubmit}
-        title="Submit for approval?"
-        message="The class will be locked while the School Admin reviews it. You can edit again if it is returned."
-        confirmLabel="Submit"
-        variant="primary"
-        onConfirm={() => void submitForApproval()}
-        onCancel={() => setConfirmSubmit(false)}
-        loading={submitting}
-      />
     </div>
   );
 }

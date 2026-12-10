@@ -101,6 +101,7 @@ type ResolvedClassRow = {
   gradeLevel: string | null;
   format: "academic" | "developmental";
   source: string;
+  developmentalTemplateId?: string | null;
 };
 
 type Draft = {
@@ -138,6 +139,9 @@ export default function DevelopmentalTemplatesPage() {
   const [adopting, setAdopting] = useState<string | null>(null);
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [toggling, setToggling] = useState<string | null>(null);
+  const [assignTarget, setAssignTarget] = useState<ApiTemplate | null>(null);
+  const [assignSelected, setAssignSelected] = useState<string[]>([]);
+  const [assignBusy, setAssignBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ApiTemplate | null>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<ApiTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -414,7 +418,7 @@ export default function DevelopmentalTemplatesPage() {
       }
       toast.success(
         action === "approve"
-          ? "Approved — ready to publish"
+          ? `Approved and published version ${body.publication_version ?? ""}`.trim()
           : "Returned to the class teacher",
       );
       await load();
@@ -486,6 +490,54 @@ export default function DevelopmentalTemplatesPage() {
       ratings: body.card.ratings ?? [],
       rows: body.card.rows ?? [],
     });
+  };
+
+  const openAssign = (template: ApiTemplate) => {
+    const preselected = classes
+      .filter((cls) => {
+        const row = resolved[cls.id];
+        return (
+          row?.format === "developmental" &&
+          row.developmentalTemplateId === template.id
+        );
+      })
+      .map((cls) => cls.id);
+    setAssignSelected(preselected);
+    setAssignTarget(template);
+  };
+
+  const toggleAssignClass = (id: string) =>
+    setAssignSelected((prev) =>
+      prev.includes(id) ? prev.filter((classId) => classId !== id) : [...prev, id],
+    );
+
+  const saveAssign = async () => {
+    if (!assignTarget) return;
+    setAssignBusy(true);
+    try {
+      const res = await fetch("/api/school-admin/developmental/assign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          template_id: assignTarget.id,
+          class_ids: assignSelected,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not assign this template");
+        return;
+      }
+      toast.success(
+        `Assigned to ${body.assigned} class${body.assigned === 1 ? "" : "es"}${
+          body.cleared ? ` · removed from ${body.cleared}` : ""
+        }`,
+      );
+      setAssignTarget(null);
+      await load();
+    } finally {
+      setAssignBusy(false);
+    }
   };
 
   const previewTemplate = async (id: string) => {
@@ -922,6 +974,13 @@ export default function DevelopmentalTemplatesPage() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    onClick={() => openAssign(t)}
+                  >
+                    Assign classes
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     loading={toggling === t.id}
                     onClick={() =>
                       t.is_active ? setDeactivateTarget(t) : void toggleTemplateActive(t)
@@ -987,10 +1046,9 @@ export default function DevelopmentalTemplatesPage() {
       <Card variant="default" className="space-y-3">
         <h2 className="text-h3 font-semibold">Publishing to students</h2>
         <p className="text-small text-text-secondary">
-          The class teacher submits the assessment, you approve it, then publish it to students.
-          The same review is available from <strong>Report Cards → click the class</strong>, exactly
-          like other classes. Publishing freezes each card. A correction issues a new version; the
-          previous version is kept in History and is never deleted.
+          The class teacher submits the assessment. <strong>Approving publishes it</strong> — there is
+          no separate publish click. A correction after that creates a new version; the previous
+          version is kept in History and is never deleted.
         </p>
 
         {!publishing?.term ? (
@@ -1060,7 +1118,7 @@ export default function DevelopmentalTemplatesPage() {
                             loading={publishingBusy === row.class_id}
                             onClick={() => void callReview(row.class_id, "approve", "")}
                           >
-                            Approve
+                            Approve &amp; publish
                           </Button>
                           <Button
                             variant="ghost"
@@ -1273,6 +1331,56 @@ export default function DevelopmentalTemplatesPage() {
         ratings={historyPreview?.ratings}
         rows={historyPreview?.rows ?? []}
       />
+
+      <Modal
+        isOpen={!!assignTarget}
+        onClose={() => {
+          if (!assignBusy) setAssignTarget(null);
+        }}
+        title={`Assign “${assignTarget?.name ?? ""}” to classes`}
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAssignTarget(null)} disabled={assignBusy}>
+              Cancel
+            </Button>
+            <Button onClick={() => void saveAssign()} loading={assignBusy}>
+              Save
+            </Button>
+          </>
+        }
+      >
+        <p className="text-small text-text-secondary mb-3">
+          Tick every class that should use this template. A class you untick stops using it and
+          falls back to its section or school default.
+        </p>
+        <ul className="divide-y divide-border max-h-[50vh] overflow-y-auto">
+          {classes.map((cls) => {
+            const checked = assignSelected.includes(cls.id);
+            const current = resolved[cls.id];
+            return (
+              <li key={cls.id}>
+                <label className="flex items-center gap-3 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAssignClass(cls.id)}
+                    className="w-4 h-4"
+                  />
+                  <span className="flex-1 text-small text-text-primary">{cls.name}</span>
+                  {current?.format === "developmental" &&
+                    current.developmentalTemplateId &&
+                    current.developmentalTemplateId !== assignTarget?.id && (
+                      <span className="text-caption text-text-muted">another template</span>
+                    )}
+                </label>
+              </li>
+            );
+          })}
+          {classes.length === 0 && (
+            <li className="py-4 text-small text-text-muted">No classes yet.</li>
+          )}
+        </ul>
+      </Modal>
 
       <ConfirmDialog
         open={!!deleteTarget}

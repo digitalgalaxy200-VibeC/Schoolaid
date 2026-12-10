@@ -25,21 +25,40 @@ export async function GET() {
     const activeTerm = await getActiveTerm(school_id);
     const classIds = (allClasses || []).map(c => c.id);
     let submissions: any[] = [];
+    let devSubmissions: any[] = [];
     if (activeTerm && classIds.length > 0) {
-      const { data } = await supabase
-        .from("report_card_submissions")
-        .select("class_id, status")
-        .eq("school_id", school_id)
-        .eq("term_id", activeTerm.id)
-        .in("class_id", classIds);
-      submissions = data || [];
+      const [academic, developmental] = await Promise.all([
+        supabase
+          .from("report_card_submissions")
+          .select("class_id, status")
+          .eq("school_id", school_id)
+          .eq("term_id", activeTerm.id)
+          .in("class_id", classIds),
+        supabase
+          .from("developmental_submissions")
+          .select("class_id, status")
+          .eq("school_id", school_id)
+          .eq("term_id", activeTerm.id)
+          .in("class_id", classIds),
+      ]);
+      submissions = academic.data || [];
+      devSubmissions = developmental.data || [];
     }
-    const classes = (allClasses || []).map(c => ({
-      id: c.id, name: c.name || "Unknown", grade: c.grade_level || "",
-      role: "impersonated",
-      report_format: formatByClass.get(c.id) ?? "academic",
-      status: submissions.find(s => s.class_id === c.id)?.status || "draft",
-    }));
+    const classes = (allClasses || []).map(c => {
+      const format = formatByClass.get(c.id) ?? "academic";
+      const status =
+        format === "developmental"
+          ? devSubmissions.find((s) => s.class_id === c.id)?.status || "draft"
+          : submissions.find((s) => s.class_id === c.id)?.status || "draft";
+      return {
+        id: c.id,
+        name: c.name || "Unknown",
+        grade: c.grade_level || "",
+        role: "impersonated",
+        report_format: format,
+        status,
+      };
+    });
     return NextResponse.json({ isClassTeacher: classes.length > 0, activeTerm, classes });
   }
 
@@ -68,18 +87,31 @@ export async function GET() {
   });
 
   let submissions: any[] = [];
+  let devSubmissions: any[] = [];
   if (activeTerm && classes.length > 0) {
-    const { data } = await supabase
-      .from("report_card_submissions")
-      .select("class_id, status")
-      .eq("school_id", school_id)
-      .eq("term_id", activeTerm.id)
-      .in("class_id", classes.map((c) => c.id));
-    submissions = data || [];
+    const [academic, developmental] = await Promise.all([
+      supabase
+        .from("report_card_submissions")
+        .select("class_id, status")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("class_id", classes.map((c) => c.id)),
+      supabase
+        .from("developmental_submissions")
+        .select("class_id, status")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("class_id", classes.map((c) => c.id)),
+    ]);
+    submissions = academic.data || [];
+    devSubmissions = developmental.data || [];
   }
   const withStatus = classes.map((c) => ({
     ...c,
-    status: submissions.find((s) => s.class_id === c.id)?.status || "draft",
+    status:
+      c.report_format === "developmental"
+        ? devSubmissions.find((s) => s.class_id === c.id)?.status || "draft"
+        : submissions.find((s) => s.class_id === c.id)?.status || "draft",
   }));
 
   return NextResponse.json({ isClassTeacher: classes.length > 0, activeTerm, classes: withStatus });

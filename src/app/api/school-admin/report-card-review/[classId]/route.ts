@@ -41,7 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     classId,
   );
   if (developmental) {
-    const [ratingsRes, attendanceRes, commentsRes, submissionRes, schoolRes] = await Promise.all([
+    const [ratingsRes, attendanceRes, commentsRes, adminCommentsRes, submissionRes, schoolRes] = await Promise.all([
       supabase
         .from("developmental_ratings")
         .select("student_id, statement_id, rating_option_id")
@@ -56,6 +56,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
         .in("student_id", studentIds),
       supabase
         .from("teacher_comments")
+        .select("student_id, comment")
+        .eq("school_id", school_id)
+        .eq("term_id", activeTerm.id)
+        .in("student_id", studentIds),
+      supabase
+        .from("school_admin_comments")
         .select("student_id, comment")
         .eq("school_id", school_id)
         .eq("term_id", activeTerm.id)
@@ -88,6 +94,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
       ratings: ratingsRes.data || [],
       attendance: attendanceRes.data || [],
       comments: commentsRes.data || [],
+      adminComments: adminCommentsRes.data || [],
       submission: submissionRes.data || { status: "draft" },
       school: schoolRes.data || null,
     });
