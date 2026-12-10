@@ -135,10 +135,22 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
         zIndex: 50,
       }} />
 
-      {/* Watermark */}
+      {/* Watermark. Painted as a background rather than an <img>: html2canvas,
+          which renders the PDF, ignores object-fit and would stretch it. */}
       {data.school.logo_url && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", opacity: 0.04, pointerEvents: "none", zIndex: 0 }}>
-          <img src={data.school.logo_url} alt="" style={{ width: "350px", height: "350px", objectFit: "contain" }} />
+          <div
+            role="img"
+            aria-label="School logo"
+            style={{
+              width: "350px",
+              height: "350px",
+              backgroundImage: `url("${data.school.logo_url}")`,
+              backgroundSize: "contain",
+              backgroundPosition: "center",
+              backgroundRepeat: "no-repeat",
+            }}
+          />
         </div>
       )}
 
@@ -156,7 +168,19 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
           {/* Logo */}
           <div style={{ width: "65px", height: "65px", borderRadius: "50%", border: `2px solid ${C.successGreen}`, padding: "2px", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
             {data.school.logo_url ? (
-              <img src={data.school.logo_url} alt="Logo" style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: "50%" }} />
+              <div
+                role="img"
+                aria-label="School logo"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  borderRadius: "50%",
+                  backgroundImage: `url("${data.school.logo_url}")`,
+                  backgroundSize: "contain",
+                  backgroundPosition: "center",
+                  backgroundRepeat: "no-repeat",
+                }}
+              />
             ) : (
               <div style={{ fontWeight: 800, fontSize: "18px", color: C.primaryBlue }}>{data.school.name?.charAt(0) || "S"}</div>
             )}
@@ -191,12 +215,29 @@ export function ReportCardUI({ data }: { data: ReportCardData }) {
 
         {/* 2. STUDENT BIO BOX */}
         <div style={{ background: C.bgGray, borderRadius: "8px", padding: "8px 12px", border: `1px solid ${C.borderGray}`, display: showSection("student_info", true) ? "flex" : "none", alignItems: "center", gap: "16px" }}>
-          {/* Photo */}
+          {/* Photo. A background image rather than <img object-fit="cover">:
+              html2canvas ignores object-fit, so the PDF stretched the face
+              out of shape. A cover background is cropped correctly by both
+              the browser and the PDF renderer. */}
           {s.show_photo && (
-            <div style={{ width: "65px", height: "75px", borderRadius: "8px", border: `3px solid ${C.successGreen}`, flexShrink: 0, overflow: "hidden", background: C.primaryBlue }}>
-              {data.student.photo_url ? (
-                <img src={data.student.photo_url} alt="Student" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-              ) : (
+            <div
+              role="img"
+              aria-label="Student photo"
+              style={{
+                width: "65px",
+                height: "75px",
+                borderRadius: "8px",
+                border: `3px solid ${C.successGreen}`,
+                flexShrink: 0,
+                overflow: "hidden",
+                backgroundColor: C.primaryBlue,
+                backgroundImage: data.student.photo_url ? `url("${data.student.photo_url}")` : "none",
+                backgroundSize: "cover",
+                backgroundPosition: "center",
+                backgroundRepeat: "no-repeat",
+              }}
+            >
+              {!data.student.photo_url && (
                 <div style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: C.onPrimary, fontSize: "8px" }}>No Photo</div>
               )}
             </div>

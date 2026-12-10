@@ -213,11 +213,20 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
             }}
           >
             {data.school.logo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={data.school.logo_url}
-                alt="Logo"
-                style={{ width: "100%", height: "100%", objectFit: "contain", borderRadius: "50%" }}
+              // A background image, not <img object-fit>: html2canvas (which
+              // renders the PDF) ignores object-fit and would stretch the logo.
+              <div
+                role="img"
+                aria-label="School logo"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                  borderRadius: "50%",
+                  backgroundImage: `url("${data.school.logo_url}")`,
+                  backgroundSize: "contain",
+                  backgroundPosition: "center",
+                  backgroundRepeat: "no-repeat",
+                }}
               />
             ) : (
               <div style={{ fontWeight: 800, fontSize: "18px", color: C.primary }}>
@@ -302,6 +311,8 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
           }}
         >
           <div
+            role="img"
+            aria-label="Student photo"
             style={{
               width: "65px",
               height: "75px",
@@ -309,17 +320,14 @@ export function DevelopmentalCard({ data }: { data: DevelopmentalCardData }) {
               border: `3px solid ${C.green}`,
               flexShrink: 0,
               overflow: "hidden",
-              background: C.primary,
+              backgroundColor: C.primary,
+              backgroundImage: data.student.photo_url ? `url("${data.student.photo_url}")` : "none",
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+              backgroundRepeat: "no-repeat",
             }}
           >
-            {data.student.photo_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={data.student.photo_url}
-                alt="Student"
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
+            {!data.student.photo_url && (
               <div
                 style={{
                   width: "100%",
