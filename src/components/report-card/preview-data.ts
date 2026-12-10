@@ -1,6 +1,6 @@
 import type { ReportCardData } from "@/lib/types/report-card";
 import type { DevelopmentalCardData } from "@/components/developmental/DevelopmentalCard";
-import type { CardRow } from "@/lib/developmental/types";
+import type { CardRow, DevelopmentalCardTheme } from "@/lib/developmental/types";
 import { DEFAULT_RATING_LABELS } from "@/lib/developmental/types";
 
 /**
@@ -103,6 +103,7 @@ export function developmentalPreviewData(
   templateName: string,
   ratings: string[],
   rows?: CardRow[],
+  theme?: DevelopmentalCardTheme,
 ): DevelopmentalCardData {
   return {
     school: {
@@ -128,6 +129,7 @@ export function developmentalPreviewData(
     teacherRemark: "A cheerful learner who joins in with confidence.",
     principalRemark: "Keep up the good work.",
     templateName,
+    theme,
     ratings: ratings.length ? ratings : DEFAULT_RATING_LABELS,
     rows: rows && rows.length ? rows : SAMPLE_ROWS,
   };

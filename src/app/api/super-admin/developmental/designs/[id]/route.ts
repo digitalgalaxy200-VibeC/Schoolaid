@@ -26,6 +26,7 @@ export async function PATCH(
     name?: unknown;
     description?: unknown;
     ratings?: unknown;
+    theme?: unknown;
   } | null;
 
   const name = typeof body?.name === "string" ? body.name : "";
@@ -33,11 +34,13 @@ export async function PATCH(
   const ratings = Array.isArray(body?.ratings)
     ? body.ratings.filter((r): r is string => typeof r === "string")
     : undefined;
+  const theme = typeof body?.theme === "string" ? body.theme : undefined;
 
   const result = await updatePlatformTemplate(getServiceClient(), id, {
     name,
     description,
     ratings,
+    theme,
   });
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
 

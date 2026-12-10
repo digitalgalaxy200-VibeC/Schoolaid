@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Button, Card, Badge, ConfirmDialog, Modal, toast } from "@/components/ui";
 import { MAX_STATEMENTS, DEFAULT_RATING_LABELS, buildCardRows } from "@/lib/developmental/types";
-import type { CardRow } from "@/lib/developmental/types";
+import type { CardRow, DevelopmentalCardTheme } from "@/lib/developmental/types";
 import { DesignPreviewModal } from "@/components/report-card/DesignPreviewModal";
 
 /**
@@ -24,6 +24,7 @@ type ApiTemplate = {
   description: string | null;
   is_active: boolean;
   version: number;
+  theme?: DevelopmentalCardTheme;
   category_count: number;
   statement_count: number;
   class_count: number;
@@ -38,6 +39,7 @@ type PlatformDesign = {
   name: string;
   description: string | null;
   ratings: string[];
+  theme?: DevelopmentalCardTheme;
   rating_options?: { id: string; label: string; display_order: number; is_active?: boolean }[];
   categories?: Array<{
     id: string;
@@ -164,6 +166,7 @@ export default function DevelopmentalTemplatesPage() {
     name: string;
     ratings: string[];
     rows: CardRow[];
+    theme?: DevelopmentalCardTheme;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -489,6 +492,7 @@ export default function DevelopmentalTemplatesPage() {
       name: `${body.card.template_name} · v${body.card.publication_version}`,
       ratings: body.card.ratings ?? [],
       rows: body.card.rows ?? [],
+      theme: body.card.theme,
     });
   };
 
@@ -551,6 +555,7 @@ export default function DevelopmentalTemplatesPage() {
     const template = body.template as {
       id: string;
       name: string;
+      theme?: DevelopmentalCardTheme;
       ratings: { id: string; label: string; is_active: boolean }[];
       categories: {
         id: string;
@@ -590,6 +595,7 @@ export default function DevelopmentalTemplatesPage() {
       id: template.id,
       name: template.name,
       description: null,
+      theme: template.theme,
       ratings: ratingOptions.map((rating) => rating.label),
       rating_options: ratingOptions,
       categories,
@@ -944,7 +950,14 @@ export default function DevelopmentalTemplatesPage() {
             {templates.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div className="min-w-0">
-                  <p className="text-body font-semibold text-text-primary">{t.name}</p>
+                  <p className="text-body font-semibold text-text-primary">
+                    {t.name}
+                    {t.theme === "colourful" && (
+                      <span className="ml-2 rounded-full bg-warning-bg px-2 py-0.5 text-caption font-semibold text-warning">
+                        Colourful
+                      </span>
+                    )}
+                  </p>
                   <p className="text-caption text-text-muted">
                     v{t.version} · {t.category_count} categories · {t.statement_count} statements ·{" "}
                     {t.class_count === 0
@@ -1192,6 +1205,7 @@ export default function DevelopmentalTemplatesPage() {
         name={previewDesign?.name ?? "Early Years Developmental Assessment"}
         ratings={previewDesign?.ratings}
         rows={previewRows}
+        theme={previewDesign?.theme}
       />
 
       <Modal
@@ -1330,6 +1344,7 @@ export default function DevelopmentalTemplatesPage() {
         name={historyPreview?.name ?? "Published card"}
         ratings={historyPreview?.ratings}
         rows={historyPreview?.rows ?? []}
+        theme={historyPreview?.theme}
       />
 
       <Modal

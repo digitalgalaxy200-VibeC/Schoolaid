@@ -40,6 +40,22 @@ export type Category = {
   statements: Statement[];
 };
 
+/**
+ * The visual design a developmental card is printed with.
+ *
+ * `classic` is the original SchoolAid card and the default everywhere, so an old
+ * template or a card published before themes existed keeps its exact look.
+ * `colourful` is the Early Years treatment with a colour and icon per category.
+ */
+export type DevelopmentalCardTheme = "classic" | "colourful";
+
+export const DEFAULT_DEVELOPMENTAL_THEME: DevelopmentalCardTheme = "classic";
+
+/** Anything unrecognised (including NULL from an older row) is the classic card. */
+export function normalizeDevelopmentalTheme(value: unknown): DevelopmentalCardTheme {
+  return value === "colourful" ? "colourful" : DEFAULT_DEVELOPMENTAL_THEME;
+}
+
 export type DevelopmentalTemplate = {
   id: string;
   school_id: string;
@@ -48,6 +64,8 @@ export type DevelopmentalTemplate = {
   is_active: boolean;
   /** Bumped on each save; copied onto a published card when it is issued. */
   version?: number;
+  /** The card design this template prints with. */
+  theme?: DevelopmentalCardTheme;
   categories: Category[];
   ratings: RatingOption[];
 };

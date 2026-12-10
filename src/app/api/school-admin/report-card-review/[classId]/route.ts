@@ -88,6 +88,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
       template: {
         id: developmental.template.id,
         name: developmental.template.name,
+        theme: developmental.template.theme ?? "classic",
         categories: visibleCategories(developmental.template.categories),
         ratings: developmental.template.ratings.filter((r) => r.is_active !== false),
       },

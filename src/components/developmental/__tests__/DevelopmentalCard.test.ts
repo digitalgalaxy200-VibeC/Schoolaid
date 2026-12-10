@@ -1,0 +1,172 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import {
+  DevelopmentalCard,
+  type DevelopmentalCardData,
+} from "@/components/developmental/DevelopmentalCard";
+import { buildCardRows, type Category, type DevelopmentalCardTheme, type RatingOption } from "@/lib/developmental/types";
+
+const ratings: RatingOption[] = [
+  { id: "always", label: "Always", display_order: 0, is_active: true },
+  { id: "sometimes", label: "Sometimes", display_order: 1, is_active: true },
+  { id: "never", label: "Never", display_order: 2, is_active: true },
+  { id: "not-observed", label: "Not Observed", display_order: 3, is_active: true },
+];
+
+const categories: Category[] = [
+  {
+    id: "maths",
+    name: "Mathematical Skills",
+    display_order: 0,
+    is_active: true,
+    statements: [{ id: "m1", text: "Counts up to five", display_order: 0, is_active: true }],
+  },
+  {
+    id: "english",
+    name: "English Language and Communication",
+    display_order: 1,
+    is_active: true,
+    statements: [{ id: "e1", text: "Speaks in short sentences", display_order: 0, is_active: true }],
+  },
+  {
+    id: "social",
+    name: "Social and Emotional Development",
+    display_order: 2,
+    is_active: true,
+    statements: [{ id: "s1", text: "Plays with others", display_order: 0, is_active: true }],
+  },
+  {
+    id: "arts",
+    name: "Creative Arts and Expression",
+    display_order: 3,
+    is_active: true,
+    statements: [{ id: "a1", text: "Paints and colours", display_order: 0, is_active: true }],
+  },
+  {
+    id: "physical",
+    name: "Physical and Health Education",
+    display_order: 4,
+    is_active: true,
+    statements: [{ id: "p1", text: "Takes part in games", display_order: 0, is_active: true }],
+  },
+];
+
+const values = { m1: "always", e1: "always", s1: "sometimes", a1: "never", p1: "not-observed" };
+
+function cardData(
+  rows = buildCardRows(categories, ratings, values),
+  theme: DevelopmentalCardTheme = "colourful",
+): DevelopmentalCardData {
+  return {
+    school: { name: "Sunrise Academy", logo_url: null, motto: "Learn and Grow" },
+    student: {
+      name: "Ada Example",
+      class_name: "Nursery 2",
+      term: "First Term",
+      session: "2026/2027",
+      gender: "Female",
+    },
+    attendance: { daysOpened: 60, daysPresent: 54, daysAbsent: 6 },
+    vacation: "12 Dec 2026",
+    resumption: "8 Jan 2027",
+    teacherRemark: "A cheerful learner.",
+    principalRemark: "Keep growing.",
+    templateName: "Early Years",
+    theme,
+    ratings: ratings.map((r) => r.label),
+    rows,
+  };
+}
+
+function render(data: DevelopmentalCardData): string {
+  return renderToStaticMarkup(createElement(DevelopmentalCard, { data }));
+}
+
+describe("DevelopmentalCard — v2 category colours", () => {
+  const markup = render(cardData());
+
+  it("prints the agreed emoji for all five standard categories", () => {
+    for (const emoji of ["🔢", "📚", "🤝", "🎨", "🏃"]) {
+      expect(markup).toContain(emoji);
+    }
+  });
+
+  it("prints each category's colour and tint", () => {
+    const lower = markup.toLowerCase();
+    for (const hex of [
+      "#b45309",
+      "#fff4d6",
+      "#be185d",
+      "#fdebf3",
+      "#15803d",
+      "#eaf7ee",
+      "#7e22ce",
+      "#f4ecfb",
+      "#b91c1c",
+      "#fdecea",
+    ]) {
+      expect(lower).toContain(hex);
+    }
+  });
+
+  it("leaves the assessment table and rating columns unchanged", () => {
+    expect(markup).toContain("DEVELOPMENTAL ASSESSMENT");
+    expect(markup).toContain("ALWAYS");
+    expect(markup).toContain("SOMETIMES");
+    expect(markup).toContain("NEVER");
+    expect(markup).toContain("NOT OBSERVED");
+    expect(markup).toContain("Counts up to five");
+    expect(markup).toContain("Takes part in games");
+    expect((markup.match(/✓/g) ?? []).length).toBe(5);
+  });
+
+  it("keeps the identity blocks around the table", () => {
+    expect(markup).toContain("Sunrise Academy");
+    expect(markup).toContain("Ada Example");
+    expect(markup).toContain("ATTENDANCE RECORD");
+    expect(markup).toContain("TEACHER&#x27;S REMARK");
+    expect(markup).toContain("PRINCIPAL&#x27;S REMARK");
+  });
+
+  it("gives a school-specific category a fallback icon and colour", () => {
+    const custom: Category[] = [
+      {
+        id: "custom",
+        name: "Understanding Our World",
+        display_order: 0,
+        is_active: true,
+        statements: [{ id: "u1", text: "Explores nature", display_order: 0, is_active: true }],
+      },
+    ];
+    const customMarkup = render(cardData(buildCardRows(custom, ratings, {})));
+    expect(customMarkup).toContain("🌟");
+    expect(customMarkup.toLowerCase()).toContain("#0e7490");
+  });
+});
+
+describe("DevelopmentalCard — classic design is preserved", () => {
+  const classic = render(cardData(undefined, "classic"));
+
+  it("does not print category icons or category colours", () => {
+    for (const emoji of ["🔢", "📚", "🤝", "🎨", "🏃"]) {
+      expect(classic).not.toContain(emoji);
+    }
+    expect(classic.toLowerCase()).not.toContain("#b45309");
+    expect(classic.toLowerCase()).not.toContain("#fff4d6");
+  });
+
+  it("keeps the original blue headings and the same table", () => {
+    expect(classic).toContain("Mathematical Skills");
+    expect(classic).toContain("DEVELOPMENTAL ASSESSMENT");
+    expect(classic).toContain("#2748A9");
+    expect((classic.match(/✓/g) ?? []).length).toBe(5);
+  });
+
+  it("is the default when no theme is supplied", () => {
+    const { theme: _theme, ...withoutTheme } = cardData();
+    const rendered = render(withoutTheme as DevelopmentalCardData);
+    expect(rendered).not.toContain("🔢");
+    expect(rendered).toContain("Mathematical Skills");
+  });
+});
