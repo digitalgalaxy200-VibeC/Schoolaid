@@ -704,6 +704,9 @@ export default function SchoolDetailPage() {
           </p>
         </Card>
       </div>
+      <p className="text-caption text-text-muted -mt-1">
+        Active records only — archived students and staff are excluded, as are disabled subjects.
+      </p>
 
       {/* School Profile */}
       <Card variant="default" className="shadow-sm overflow-hidden">
