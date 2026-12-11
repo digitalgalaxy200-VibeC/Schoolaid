@@ -10,9 +10,10 @@ import { generateDevelopmentalRemarkWithAi } from "@/lib/developmental/ai-remark
  * Writes the Principal's Comment for ONE child on an Early Years card.
  *
  * It is deliberately a developmental route: it reads the child's own template
- * (categories and indicators as the school configured them), the rating columns,
- * the attendance register and, when one exists, the previous term's assessment.
- * It never reads marks, because a developmental card has none.
+ * (categories and indicators as the school configured them) and the rating
+ * recorded against each. It never reads marks, because a developmental card has
+ * none, and it does not pass attendance — the comment is capped at three
+ * sentences and the card already prints the register.
  *
  * AI is best effort. When it is off, out of credits or failing, the deterministic
  * remark from `lib/developmental/remark.ts` is saved instead and the response says
@@ -70,66 +71,18 @@ export async function POST(request: Request) {
   }
   const template = resolved.template;
 
-  const [{ data: ratingRows }, { data: attendance }, { data: previousTerm }] = await Promise.all([
+  const [{ data: ratingRows }] = await Promise.all([
     supabase
       .from("developmental_ratings")
       .select("statement_id, rating_option_id")
       .eq("school_id", school_id)
       .eq("student_id", student_id)
       .eq("term_id", term_id),
-    supabase
-      .from("attendance_records")
-      .select("days_school_opened, days_present")
-      .eq("school_id", school_id)
-      .eq("student_id", student_id)
-      .eq("term_id", term_id)
-      .maybeSingle(),
-    supabase
-      .from("academic_terms")
-      .select("id, start_date")
-      .eq("school_id", school_id)
-      .lt("start_date", term.start_date)
-      .order("start_date", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
   ]);
 
   const values: Record<string, string> = {};
   for (const row of ratingRows ?? []) {
     values[row.statement_id as string] = row.rating_option_id as string;
-  }
-
-  // The previous term's ticks, read against the SAME template. A template that
-  // has since been edited yields fewer comparable indicators — the generator
-  // matches by indicator text, so a changed indicator is ignored rather than
-  // reported as a regression.
-  let previous: {
-    categories: typeof template.categories;
-    ratings: typeof template.ratings;
-    values: Record<string, string>;
-    attendance: null;
-  } | null = null;
-
-  if (previousTerm?.id) {
-    const { data: previousRows } = await supabase
-      .from("developmental_ratings")
-      .select("statement_id, rating_option_id")
-      .eq("school_id", school_id)
-      .eq("student_id", student_id)
-      .eq("term_id", previousTerm.id);
-
-    if (previousRows && previousRows.length > 0) {
-      const previousValues: Record<string, string> = {};
-      for (const row of previousRows) {
-        previousValues[row.statement_id as string] = row.rating_option_id as string;
-      }
-      previous = {
-        categories: template.categories,
-        ratings: template.ratings,
-        values: previousValues,
-        attendance: null,
-      };
-    }
   }
 
   const profile = Array.isArray(student.profiles) ? student.profiles[0] : student.profiles;
@@ -142,11 +95,7 @@ export async function POST(request: Request) {
       categories: template.categories,
       ratings: template.ratings,
       values,
-      attendance: attendance
-        ? { daysOpened: attendance.days_school_opened, daysPresent: attendance.days_present }
-        : null,
       childName: fullName || null,
-      previous,
     },
   });
 
