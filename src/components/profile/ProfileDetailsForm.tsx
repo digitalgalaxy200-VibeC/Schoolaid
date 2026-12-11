@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Card, Input } from "@/components/ui";
 import { PROFILE_GATE_PERCENT } from "@/lib/auth/profile-completion";
@@ -29,13 +29,28 @@ export interface ProfileDetails {
 }
 
 /**
+ * Religion and blood group were free-text boxes, so the same answer arrived
+ * spelled several ways and could not be reported on. A fixed list, plus
+ * "Other", keeps the values comparable without closing the question.
+ */
+const RELIGION_OPTIONS = ["Muslim", "Christian", "Traditional worshipper", "Other"];
+const BLOOD_GROUP_OPTIONS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+
+/**
  * The details a STUDENT may add about themselves beyond the contact pair.
  *
  * Every one is optional and every one is scored, which is why the form offers
  * them: a results gate at 60 that a student cannot reach from this page would
  * be a wall. Name and gender are absent — they belong to the school register.
  */
-const STUDENT_EXTRAS: { key: keyof ProfileDetails; label: string; hint?: string; type?: string }[] = [
+const STUDENT_EXTRAS: {
+  key: keyof ProfileDetails;
+  label: string;
+  hint?: string;
+  type?: string;
+  /** Present when the field is a dropdown rather than a free-text box. */
+  options?: readonly string[];
+}[] = [
   // Date of birth is NOT here: the profile screen above already has it, and two
   // inputs writing the same column is a trap — whichever was changed last wins.
   {
@@ -47,8 +62,8 @@ const STUDENT_EXTRAS: { key: keyof ProfileDetails; label: string; hint?: string;
   { key: "parent_location", label: "Home address" },
   { key: "nationality", label: "Nationality" },
   { key: "parent_occupation", label: "Parent's occupation" },
-  { key: "religion", label: "Religion (optional)" },
-  { key: "blood_group", label: "Blood group" },
+  { key: "religion", label: "Religion", options: RELIGION_OPTIONS },
+  { key: "blood_group", label: "Blood group", options: BLOOD_GROUP_OPTIONS },
   { key: "allergies", label: "Allergies" },
   { key: "health_notes", label: "Health notes" },
 ];
@@ -73,6 +88,20 @@ interface ProfileDetailsFormProps {
   redirectWhenComplete?: boolean;
   title?: string;
   description?: string;
+  /**
+   * Hide the bar here when the page prints it at the top instead. The score is
+   * the same number either way: it still comes back from the server.
+   */
+  showProgress?: boolean;
+  /** Rendered inside the form, above the fields — the student's identity block. */
+  leading?: ReactNode;
+  /**
+   * Persist role-specific fields (a student's photo and date of birth) before the
+   * scored ones. Return an error message to stop the save.
+   */
+  beforeSave?: () => Promise<string | null>;
+  /** Told the new score, so a progress bar rendered elsewhere stays in step. */
+  onSaved?: (result: { percent: number; complete: boolean }) => void;
 }
 
 const GENDER_OPTIONS = [
@@ -80,6 +109,31 @@ const GENDER_OPTIONS = [
   { value: "male", label: "Male" },
   { value: "female", label: "Female" },
 ];
+
+/**
+ * These two were free-text boxes, so the same answer arrived spelled five ways
+ * and could not be filtered or reported on. A fixed list, plus "Other", keeps
+ * the values comparable while still allowing an answer outside it.
+ */
+
+/**
+ * A stored value that is not on the list (entered before the list existed, or a
+ * spelling such as "O positive") is kept as its own option, so opening the form
+ * never silently blanks a field the student already answered.
+ */
+function optionsWithValue(options: readonly string[], value: string): string[] {
+  if (!value) return [...options];
+  return options.includes(value) ? [...options] : [...options, value];
+}
+
+/**
+ * "christian" becomes "Christian", so the dropdown shows the answer instead of
+ * appearing blank because the stored spelling differs only in case.
+ */
+function normalizeChoice(options: readonly string[], value: string): string {
+  if (!value) return "";
+  return options.find((option) => option.toLowerCase() === value.trim().toLowerCase()) ?? value;
+}
 
 /**
  * The completion fields, shared by every role so the wording and the rules
@@ -103,6 +157,10 @@ export function ProfileDetailsForm({
   redirectWhenComplete = false,
   title = "Your details",
   description,
+  showProgress = true,
+  leading,
+  beforeSave,
+  onSaved,
 }: ProfileDetailsFormProps) {
   const router = useRouter();
   const [fullName, setFullName] = useState(initial.full_name ?? "");
@@ -112,7 +170,8 @@ export function ProfileDetailsForm({
   const [extras, setExtras] = useState<Record<string, string>>(() => {
     const start: Record<string, string> = {};
     for (const field of STUDENT_EXTRAS) {
-      start[field.key] = (initial[field.key] as string | undefined) ?? "";
+      const raw = (initial[field.key] as string | undefined) ?? "";
+      start[field.key] = field.options ? normalizeChoice(field.options, raw) : raw;
     }
     return start;
   });
@@ -132,6 +191,17 @@ export function ProfileDetailsForm({
     const wasComplete = complete;
 
     try {
+      // Role-specific fields first (a student's photo and date of birth). If they
+      // fail, stop: saving half a profile and reporting success is worse than one
+      // clear error.
+      if (beforeSave) {
+        const problem = await beforeSave();
+        if (problem) {
+          setMsg({ type: "error", text: problem });
+          return;
+        }
+      }
+
       const res = await fetch("/api/auth/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -149,6 +219,10 @@ export function ProfileDetailsForm({
       setPercent(data.profile_percent ?? percent);
       setComplete(data.profile_complete === true);
       setMsg({ type: "success", text: "Profile saved." });
+      onSaved?.({
+        percent: data.profile_percent ?? percent,
+        complete: data.profile_complete === true,
+      });
 
       // Tell the layout the gate is open. Without this its cached
       // "incomplete" flag would send the user straight back here after the
@@ -183,17 +257,22 @@ export function ProfileDetailsForm({
             </p>
           ) : showHeading ? (
             <p className="mt-1 text-small text-text-muted">
-              These details are used for school communications. Account recovery is not available
-              yet — this address is not verified, and no reset link is sent to it.
+              These details are used for school communications. Your alternative email is the one we
+              would use to help you recover your account — email recovery is not switched on yet, so
+              keep your sign-in details safe.
             </p>
           ) : null}
         </div>
 
-        <ProfileProgress
-          percent={percent}
-          complete={complete}
-          gate={initial.gate ?? (role === "student" ? PROFILE_GATE_PERCENT : 50)}
-        />
+        {leading}
+
+        {showProgress ? (
+          <ProfileProgress
+            percent={percent}
+            complete={complete}
+            gate={initial.gate ?? (role === "student" ? PROFILE_GATE_PERCENT : 50)}
+          />
+        ) : null}
 
         <Input
           label="Full name"
@@ -250,12 +329,12 @@ export function ProfileDetailsForm({
 
         {contactEmailEditable ? (
           <Input
-            label="Contact email"
+            label="Alternative email"
             type="email"
             value={contactEmail}
             onChange={(e) => setContactEmail(e.target.value)}
             placeholder="you@example.com"
-            hint="Not your sign-in address. Kept for school communications and for account recovery once email delivery is enabled."
+            hint="Used to recover your password and to receive important information. This is not the address you sign in with."
             autoComplete="email"
           />
         ) : null}
@@ -284,16 +363,51 @@ export function ProfileDetailsForm({
                 Optional, but each one helps the school reach you and keeps your record complete.
               </p>
             </div>
-            {STUDENT_EXTRAS.map((field) => (
-              <Input
-                key={field.key}
-                label={field.label}
-                type={field.type ?? "text"}
-                value={extras[field.key] ?? ""}
-                onChange={(e) => setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                hint={field.hint}
-              />
-            ))}
+            {STUDENT_EXTRAS.map((field) => {
+              const value = extras[field.key] ?? "";
+
+              if (field.options) {
+                return (
+                  <div key={field.key} className="space-y-1">
+                    <label
+                      className="text-caption font-medium text-text-primary"
+                      htmlFor={`${role}-${field.key}`}
+                    >
+                      {field.label}
+                    </label>
+                    <select
+                      id={`${role}-${field.key}`}
+                      className="w-full rounded-lg border border-border bg-surface px-3.5 h-[42px] text-body text-text-primary focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      value={value}
+                      onChange={(e) =>
+                        setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                    >
+                      <option value="">Select {field.label.toLowerCase()}</option>
+                      {optionsWithValue(field.options, value).map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                    {field.hint ? (
+                      <p className="text-caption text-text-muted">{field.hint}</p>
+                    ) : null}
+                  </div>
+                );
+              }
+
+              return (
+                <Input
+                  key={field.key}
+                  label={field.label}
+                  type={field.type ?? "text"}
+                  value={value}
+                  onChange={(e) => setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                  hint={field.hint}
+                />
+              );
+            })}
           </div>
         ) : null}
 

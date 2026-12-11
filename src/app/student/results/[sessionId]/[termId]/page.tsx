@@ -10,6 +10,7 @@ import {
 } from "@/components/developmental/DevelopmentalCard";
 import { ReportCardData } from "@/lib/types/report-card";
 import { bandForScore } from "@/lib/grading";
+import { reportFileName } from "@/lib/report-filename";
 import { useRef } from "react";
 
 interface ReportData {
@@ -164,12 +165,16 @@ export default function ReportCardPage() {
       ) as HTMLElement | null;
       if (!element) { clearTimeout(safety); setDownloading(false); return; }
       const name = dev?.student.name || user.full_name || "Student";
-      const className = dev?.student.class_name || data?.student?.class_name || "Class";
       const termName = dev?.term || data?.term || "Term";
-      const suffix = dev ? "DevelopmentalReport" : "ReportCard";
+      const sessionName = dev?.session || data?.session || "";
       const opt = {
         margin: 0,
-        filename: `${name.replace(/\s+/g, "_")}_${className.replace(/\s+/g, "")}_${termName.replace(/\s+/g, "_")}_${suffix}.pdf`,
+        filename: reportFileName({
+          studentName: name,
+          term: termName,
+          session: sessionName,
+          kind: dev ? "DevelopmentalReport" : "ReportCard",
+        }),
         image: { type: 'jpeg' as const, quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' as const }

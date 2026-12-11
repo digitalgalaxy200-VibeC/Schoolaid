@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Card, Input } from "@/components/ui";
 import { ProfileDetailsForm, type ProfileDetails } from "@/components/profile/ProfileDetailsForm";
+import { ProfileProgress } from "@/components/profile/ProfileProgress";
 import { prepareImageForUpload } from "@/lib/images/downscale";
 
 export default function StudentProfilePage() {
@@ -13,7 +14,6 @@ export default function StudentProfilePage() {
   const [dob, setDob] = useState("");
   const [details, setDetails] = useState<ProfileDetails | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -40,6 +40,7 @@ export default function StudentProfilePage() {
             gender: me.gender ?? profile?.gender ?? "",
             percent: me.profile_percent ?? 0,
             complete: me.profile_complete === true,
+            gate: me.profile_gate,
           });
         }
       })
@@ -73,41 +74,24 @@ export default function StudentProfilePage() {
     }
   };
 
-  // Photo and date of birth only. Name, gender, phone and contact email are
-  // owned by the shared completion form below, which scores the profile.
-  const handleSave = async () => {
-    setSaving(true);
+  /**
+   * The photo and date of birth are the student's own columns, so they are
+   * saved by the form's single Save button before the scored fields.
+   */
+  const persistStudentFields = async (): Promise<string | null> => {
     try {
       const res = await fetch("/api/student/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ photo_url: photoUrl, date_of_birth: dob || null }),
       });
-      const d = await res.json();
-      if (!res.ok) { showMsg("error", d.error || "Save failed"); return; }
-      showMsg("success", "Profile updated");
-
-      // The photo and the date of birth are SCORED, so the completion bar below
-      // must move now — waiting for a reload made a successful save look ignored.
-      const me = await fetch("/api/auth/me")
-        .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null);
-      if (me) {
-        setDetails((prev) =>
-          prev
-            ? {
-                ...prev,
-                percent: me.profile_percent ?? prev.percent,
-                complete: me.profile_complete === true,
-                gate: me.profile_gate ?? prev.gate,
-              }
-            : prev,
-        );
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        return d.error || "Could not save your photo and date of birth.";
       }
+      return null;
     } catch {
-      showMsg("error", "Save failed");
-    } finally {
-      setSaving(false);
+      return "Could not save your photo and date of birth.";
     }
   };
 
@@ -123,48 +107,39 @@ export default function StudentProfilePage() {
     <div className="space-y-6 animate-fade-in max-w-md">
       <div>
         <h1 className="text-h1 font-bold">My Profile</h1>
-        <p className="text-small text-text-muted mt-1">Update your photo and basic information.</p>
+        <p className="text-small text-text-muted mt-1">
+          Your progress first, then everything the school holds about you — in one place, with one
+          save.
+        </p>
       </div>
 
-      <Card variant="default" className="shadow-sm">
-        <div className="p-5 space-y-5">
-          <div className="flex items-center gap-4">
-            {photoUrl ? (
-              <img src={photoUrl} alt="" className="w-20 h-20 rounded-full object-cover border border-border" />
-            ) : (
-              <div className="w-20 h-20 rounded-full bg-bg border border-border flex items-center justify-center text-h2 text-text-muted">
-                {fullName.charAt(0) || "?"}
-              </div>
-            )}
-            <div>
-              <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={handlePhotoPick} />
-              <Button variant="secondary" size="sm" loading={uploading} onClick={() => fileInput.current?.click()}>
-                Change Photo
-              </Button>
-            </div>
-          </div>
-
-          <div>
-            <p className="text-small font-semibold text-text-secondary mb-1">Full Name</p>
-            <p className="text-body text-text-primary">{fullName}</p>
-          </div>
-          <div>
-            <p className="text-small font-semibold text-text-secondary mb-1">Class</p>
-            <p className="text-body text-text-primary">{className || "—"}</p>
-          </div>
-          <Input label="Username" value={username} disabled hint="Your username cannot be changed." />
-          <Input label="Date of Birth" type="date" value={dob} onChange={(e) => setDob(e.target.value)} />
-
-          {msg && (
-            <div className={`rounded-sm px-4 py-2 border ${msg.type === "error" ? "bg-error-bg border-error" : "bg-success-bg border-success"}`}>
-              <p className={`text-small font-medium ${msg.type === "error" ? "text-error" : "text-success"}`}>{msg.text}</p>
-            </div>
-          )}
-
-          <Button onClick={handleSave} loading={saving} fullWidth>Save Changes</Button>
+      {msg && (
+        <div
+          className={`rounded-sm px-4 py-2 border ${
+            msg.type === "error" ? "bg-error-bg border-error" : "bg-success-bg border-success"
+          }`}
+        >
+          <p className={`text-small font-medium ${msg.type === "error" ? "text-error" : "text-success"}`}>
+            {msg.text}
+          </p>
         </div>
-      </Card>
+      )}
 
+      {/* Completion first: it is the reason the student opened this page. */}
+      {details ? (
+        <Card variant="default" className="shadow-sm">
+          <div className="p-5">
+            <ProfileProgress
+              percent={details.percent}
+              complete={details.complete}
+              gate={details.gate}
+            />
+          </div>
+        </Card>
+      ) : null}
+
+      {/* One form, one save. Splitting these across two cards meant a student
+          could fill in the top half and never notice the second Save. */}
       {details ? (
         <ProfileDetailsForm
           role="student"
@@ -173,7 +148,66 @@ export default function StudentProfilePage() {
           genderEditable={false}
           phoneLabel="Phone (parent or guardian)"
           phoneHint="A number the school can use to reach you or your family."
+          showProgress={false}
           redirectWhenComplete
+          beforeSave={persistStudentFields}
+          onSaved={({ percent, complete }) =>
+            setDetails((prev) => (prev ? { ...prev, percent, complete } : prev))
+          }
+          leading={
+            <div className="space-y-4 border-b border-border pb-4">
+              <div className="flex items-center gap-4">
+                {photoUrl ? (
+                  <img
+                    src={photoUrl}
+                    alt=""
+                    className="w-20 h-20 rounded-full object-cover border border-border"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-full bg-bg border border-border flex items-center justify-center text-h2 text-text-muted">
+                    {fullName.charAt(0) || "?"}
+                  </div>
+                )}
+                <div>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePhotoPick}
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    loading={uploading}
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    Change Photo
+                  </Button>
+                  <p className="text-caption text-text-muted mt-1.5">
+                    Saved when you press Save details.
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-small font-semibold text-text-secondary mb-1">Full Name</p>
+                <p className="text-body text-text-primary">{fullName}</p>
+              </div>
+              <div>
+                <p className="text-small font-semibold text-text-secondary mb-1">Class</p>
+                <p className="text-body text-text-primary">{className || "—"}</p>
+              </div>
+              <Input label="Username" value={username} disabled hint="Your username cannot be changed." />
+              <Input
+                label="Date of Birth"
+                type="date"
+                value={dob}
+                onChange={(e) => setDob(e.target.value)}
+              />
+            </div>
+          }
         />
       ) : null}
 

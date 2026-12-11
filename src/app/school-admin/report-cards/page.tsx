@@ -1,10 +1,11 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, Card } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
 import { ReviewDetail } from "./ReviewDetail";
 import { DevelopmentalReviewDetail } from "./DevelopmentalReviewDetail";
 import { formatDateTime } from "@/lib/dates";
+import { eligibleForBulk, summariseBulkResults, type BulkAction } from "@/lib/report-card-bulk";
 
 type ClassRow = {
   id: string; name: string; grade: string; formTeacher: string; studentCount: number;
@@ -23,6 +24,11 @@ const STATUS_BADGE: Record<string, { variant: "draft" | "warning" | "success" | 
   returned: { variant: "error", label: "Returned" },
 };
 
+/** Which statuses each action accepts. The server enforces the same rules. */
+function eligibleFor(cls: ClassRow, action: BulkAction): boolean {
+  return eligibleForBulk(cls, action);
+}
+
 export default function ReportCardReviewPage() {
   const [loading, setLoading] = useState(true);
   const [activeTerm, setActiveTerm] = useState<{ id: string; name: string; session_name: string } | null>(null);
@@ -30,6 +36,13 @@ export default function ReportCardReviewPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Bulk selection
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [bulkMode, setBulkMode] = useState<"return" | null>(null);
+  const [bulkReason, setBulkReason] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMessage, setBulkMessage] = useState<string | null>(null);
 
   const loadList = useCallback(() => {
     setLoading(true);
@@ -51,6 +64,65 @@ export default function ReportCardReviewPage() {
   };
 
   const closeDetail = () => { setSelected(null); setDetail(null); loadList(); };
+
+  const toggle = (id: string) =>
+    setChecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const chosen = useMemo(() => classes.filter((c) => checked.has(c.id)), [classes, checked]);
+  const counts = useMemo(
+    () => ({
+      approve: chosen.filter((c) => eligibleFor(c, "approve")).length,
+      publish: chosen.filter((c) => eligibleFor(c, "publish")).length,
+      return: chosen.filter((c) => eligibleFor(c, "return")).length,
+    }),
+    [chosen],
+  );
+
+  /**
+   * One request for every selected class. The server reports each class
+   * separately, so a class that is not awaiting approval cannot undo the rest.
+   */
+  const runBulk = async (action: BulkAction) => {
+    const ids = chosen.filter((c) => eligibleFor(c, action)).map((c) => c.id);
+    if (ids.length === 0) return;
+    if (action === "return" && !bulkReason.trim()) return;
+
+    setBulkBusy(true);
+    setBulkMessage(null);
+    try {
+      const res = await fetch("/api/school-admin/report-card-review/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          class_ids: ids,
+          action,
+          ...(action === "return" ? { return_reason: bulkReason.trim() } : {}),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBulkMessage(body.error || "The action could not be completed.");
+        return;
+      }
+
+      const results = (body.results ?? []) as { className: string | null; ok: boolean; error?: string }[];
+      setBulkMessage(summariseBulkResults(action, results));
+
+      setChecked(new Set());
+      setBulkMode(null);
+      setBulkReason("");
+      loadList();
+    } catch {
+      setBulkMessage("The action could not be completed.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   if (loading) return <p className="text-text-muted text-small py-8 text-center">Loading…</p>;
 
@@ -94,41 +166,140 @@ export default function ReportCardReviewPage() {
         </div>
       </div>
 
+      {bulkMessage && (
+        <div className="rounded-sm border border-border bg-surface px-4 py-2">
+          <p className="text-small text-text-primary">{bulkMessage}</p>
+        </div>
+      )}
+
       {classes.length === 0 ? (
         <Card variant="default" className="text-center py-10">
           <p className="text-small text-text-muted">No classes with an assigned Class Teacher yet.</p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
-          {classes.map((c) => {
-            const b = STATUS_BADGE[c.status] || STATUS_BADGE.not_started;
-            return (
-              <button
-                key={c.id}
-                onClick={() => openClass(c.id)}
-                className="text-left border border-border rounded-sm bg-surface p-4 hover:border-primary cursor-pointer transition-colors"
+        <>
+          {/* Bulk bar — appears only once something is selected. */}
+          <Card variant="default" className="p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 mr-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4"
+                  checked={checked.size > 0 && checked.size === classes.length}
+                  onChange={(e) =>
+                    setChecked(e.target.checked ? new Set(classes.map((c) => c.id)) : new Set())
+                  }
+                  aria-label="Select every class"
+                />
+                <span className="text-small font-semibold">
+                  {checked.size === 0 ? "Select all" : `${checked.size} selected`}
+                </span>
+              </label>
+
+              <Button
+                size="sm"
+                onClick={() => void runBulk("approve")}
+                loading={bulkBusy}
+                disabled={counts.approve === 0}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{c.name}</span>
-                  <Badge variant={b.variant}>{b.label}</Badge>
+                Approve{counts.approve > 0 ? ` (${counts.approve})` : ""}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void runBulk("publish")}
+                loading={bulkBusy}
+                disabled={counts.publish === 0}
+              >
+                Publish{counts.publish > 0 ? ` (${counts.publish})` : ""}
+              </Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => setBulkMode(bulkMode === "return" ? null : "return")}
+                disabled={counts.return === 0}
+              >
+                Return{counts.return > 0 ? ` (${counts.return})` : ""}
+              </Button>
+              {checked.size > 0 && (
+                <Button size="sm" variant="ghost" onClick={() => { setChecked(new Set()); setBulkMode(null); setBulkReason(""); }}>
+                  Clear
+                </Button>
+              )}
+
+              {bulkMode === "return" && (
+                <div className="w-full mt-2 space-y-2">
+                  <textarea
+                    rows={2}
+                    value={bulkReason}
+                    onChange={(e) => setBulkReason(e.target.value)}
+                    placeholder="Explain what the teachers need to fix — the same reason is sent to every selected class."
+                    className="w-full rounded-sm border border-border bg-surface px-3 py-2 text-small"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button size="sm" variant="ghost" onClick={() => setBulkMode(null)} disabled={bulkBusy}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() => void runBulk("return")}
+                      loading={bulkBusy}
+                      disabled={!bulkReason.trim()}
+                    >
+                      Return {counts.return} {counts.return === 1 ? "class" : "classes"}
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-caption text-text-muted mt-1">
-                  {c.grade} · {c.studentCount} students · Form Teacher: {c.formTeacher}
-                  {c.format === "developmental" ? " · Early Years (developmental)" : ""}
-                </p>
-                {c.submittedAt && (
-                  <p className="text-caption text-text-muted mt-1">
-                    Submitted by {c.submittedBy || "the class teacher"} on {formatDateTime(c.submittedAt)}
-                  </p>
-                )}
-                {c.returnReason && (
-                  <p className="text-caption text-warning mt-1">Returned: {c.returnReason}</p>
-                )}
-                <p className="text-caption text-primary mt-2 font-medium">Click to review →</p>
-              </button>
-            );
-          })}
-        </div>
+              )}
+            </div>
+          </Card>
+
+          <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">
+            {classes.map((c) => {
+              const b = STATUS_BADGE[c.status] || STATUS_BADGE.not_started;
+              const isChecked = checked.has(c.id);
+              return (
+                <div
+                  key={c.id}
+                  className={`border rounded-sm bg-surface p-4 flex items-start gap-3 transition-colors ${
+                    isChecked ? "border-primary" : "border-border"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-4 w-4 shrink-0"
+                    checked={isChecked}
+                    onChange={() => toggle(c.id)}
+                    aria-label={`Select ${c.name}`}
+                  />
+                  <button
+                    onClick={() => openClass(c.id)}
+                    className="flex-1 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{c.name}</span>
+                      <Badge variant={b.variant}>{b.label}</Badge>
+                    </div>
+                    <p className="text-caption text-text-muted mt-1">
+                      {c.grade} · {c.studentCount} students · Form Teacher: {c.formTeacher}
+                      {c.format === "developmental" ? " · Early Years (developmental)" : ""}
+                    </p>
+                    {c.submittedAt && (
+                      <p className="text-caption text-text-muted mt-1">
+                        Submitted by {c.submittedBy || "the class teacher"} on {formatDateTime(c.submittedAt)}
+                      </p>
+                    )}
+                    {c.returnReason && (
+                      <p className="text-caption text-warning mt-1">Returned: {c.returnReason}</p>
+                    )}
+                    <p className="text-caption text-primary mt-2 font-medium">Click to review →</p>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );
