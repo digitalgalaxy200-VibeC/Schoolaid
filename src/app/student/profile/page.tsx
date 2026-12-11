@@ -104,7 +104,7 @@ export default function StudentProfilePage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-md">
+    <div className="space-y-6 animate-fade-in max-w-md tablet:max-w-2xl">
       <div>
         <h1 className="text-h1 font-bold">My Profile</h1>
         <p className="text-small text-text-muted mt-1">
