@@ -1031,13 +1031,29 @@ async function listClassStudents(
   });
 }
 
-/** The term's vacation and resumption dates, from the class's fee section. */
-async function resolveTermDates(
+/** The term's vacation and resumption dates, as the cards print them. */
+export async function resolveTermDates(
   db: SupabaseClient,
   schoolId: string,
   classId: string,
   termId: string,
 ): Promise<{ vacation: string | null; resumption: string | null }> {
+  // The School Admin sets these once, on Report Cards → Settings, and the
+  // academic card prints them from there. Reading the same row keeps the two
+  // cards in step; a school that records the dates per fee section still gets
+  // them, because that is the fallback.
+  const { data: settings } = await db
+    .from("report_card_settings")
+    .select("vacation_date, resumption_date")
+    .eq("school_id", schoolId)
+    .maybeSingle();
+
+  const settingsVacation = formatDate(settings?.vacation_date);
+  const settingsResumption = formatDate(settings?.resumption_date);
+  if (settingsVacation && settingsResumption) {
+    return { vacation: settingsVacation, resumption: settingsResumption };
+  }
+
   const { data: cls } = await db
     .from("classes")
     .select("section_id")
@@ -1067,8 +1083,8 @@ async function resolveTermDates(
   }
 
   return {
-    vacation: formatDate(section?.vacation_date),
-    resumption: formatDate(section?.resumption_date),
+    vacation: settingsVacation ?? formatDate(section?.vacation_date),
+    resumption: settingsResumption ?? formatDate(section?.resumption_date),
   };
 }
 

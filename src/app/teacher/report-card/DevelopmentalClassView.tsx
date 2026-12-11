@@ -30,6 +30,9 @@ type StudentRow = {
 type Sheet = {
   class: { id: string; name: string };
   term: { id: string; name: string };
+  /** Printed in the VACATION / RESUMPTION boxes, from Report Cards → Settings. */
+  vacation?: string | null;
+  resumption?: string | null;
   template: {
     id: string;
     name: string;
@@ -292,8 +295,8 @@ export function DevelopmentalClassView({ classId, className, termLabel, school, 
         gender: previewStudent.gender,
       },
       attendance: { daysOpened: opened, daysPresent: present, daysAbsent: null },
-      vacation: null,
-      resumption: null,
+      vacation: sheet.vacation ?? null,
+      resumption: sheet.resumption ?? null,
       teacherRemark: (remarks[previewStudent.student_id] ?? "").trim() || null,
       principalRemark: null,
       templateName: sheet.template.name,
