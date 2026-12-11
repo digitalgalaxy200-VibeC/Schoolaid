@@ -19,6 +19,9 @@ type Detail = {
   kind: "developmental";
   class: { id: string; name: string; grade: string };
   activeTerm: { id: string; name: string; session_name: string };
+  /** Printed in the VACATION / RESUMPTION boxes, from Report Cards → Settings. */
+  vacation?: string | null;
+  resumption?: string | null;
   students: Student[];
   template: { id: string; name: string; theme?: "classic" | "colourful"; categories: Category[]; ratings: RatingOption[] };
   ratings: { student_id: string; statement_id: string; rating_option_id: string }[];
@@ -65,7 +68,7 @@ export function DevelopmentalReviewDetail({
   detail: Detail;
   onDone: () => void;
 }) {
-  const { class: cls, activeTerm, students, template, ratings, attendance, comments, submission, school } = detail;
+  const { class: cls, activeTerm, students, template, ratings, attendance, comments, submission, school, vacation, resumption } = detail;
 
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [remarkDraft, setRemarkDraft] = useState("");
@@ -238,8 +241,8 @@ export function DevelopmentalReviewDetail({
         daysPresent: att?.days_present ?? null,
         daysAbsent: att?.days_absent ?? null,
       },
-      vacation: null,
-      resumption: null,
+      vacation: vacation ?? null,
+      resumption: resumption ?? null,
       teacherRemark: remark,
       principalRemark: manualRemark || generated,
       templateName: template.name,

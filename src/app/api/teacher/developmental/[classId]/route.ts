@@ -7,6 +7,7 @@ import {
   saveRatings,
 } from "@/lib/developmental/service";
 import { completion, visibleCategories, type RatingValue } from "@/lib/developmental/types";
+import { resolveTermDates } from "@/lib/developmental/service";
 
 type Params = { params: Promise<{ classId: string }> };
 
@@ -179,9 +180,15 @@ export async function GET(_request: Request, { params }: Params) {
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
+  // The card prints the same vacation/resumption dates the school sets on
+  // Report Cards → Settings; the preview must not show a dash for them.
+  const dates = await resolveTermDates(supabase, school_id, classId, term.id);
+
   return NextResponse.json({
     class: cls,
     term: { id: term.id, name: term.name },
+    vacation: dates.vacation,
+    resumption: dates.resumption,
     template: {
       id: template.id,
       name: template.name,

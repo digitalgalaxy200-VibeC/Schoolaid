@@ -3,7 +3,7 @@ import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { buildSnapshotPatch } from "@/lib/report-card-snapshot";
-import { resolveDevelopmentalTemplateForClass } from "@/lib/developmental/service";
+import { resolveDevelopmentalTemplateForClass, resolveTermDates } from "@/lib/developmental/service";
 import { visibleCategories } from "@/lib/developmental/types";
 import { bandForScore } from "@/lib/grading";
 
@@ -97,10 +97,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
         .single(),
     ]);
 
+    const dates = await resolveTermDates(supabase, school_id, classId, activeTerm.id);
+
     return NextResponse.json({
       kind: "developmental",
       class: { id: cls.id, name: cls.name, grade: cls.grade_level },
       activeTerm,
+      vacation: dates.vacation,
+      resumption: dates.resumption,
       students,
       template: {
         id: developmental.template.id,
