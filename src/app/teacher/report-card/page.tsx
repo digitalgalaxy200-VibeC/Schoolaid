@@ -26,11 +26,11 @@ const STATUS_BADGE: Record<string, { variant: "draft" | "warning" | "success" | 
   returned: { variant: "warning", label: "Returned" },
 };
 
-function ProgressBar({ label, pct }: { label: string; pct: number }) {
+function ProgressBar({ label, pct, detail }: { label: string; pct: number; detail?: string }) {
   return (
     <div>
-      <div className="flex justify-between text-caption text-text-muted mb-0.5">
-        <span>{label}</span><span>{Math.round(pct)}%</span>
+      <div className="flex justify-between gap-3 text-caption text-text-muted mb-0.5">
+        <span>{label}{detail ? ` — ${detail}` : ""}</span><span>{Math.round(pct)}%</span>
       </div>
       <div className="h-2 bg-border rounded-full overflow-hidden">
         <div className={`h-full rounded-full ${pct >= 100 ? "bg-success" : "bg-primary"}`} style={{ width: `${Math.min(100, pct)}%` }} />
@@ -356,14 +356,29 @@ export default function PrepareReportCardPage() {
     ];
     const traitsDone = students.filter((s) => allTraits.every((k) => traitValues[s.id]?.[k])).length;
     const remarksDone = students.filter((s) => (remarks[s.id] || "").trim()).length;
-    const scoresDone = students.filter((s) => (summaries.get(s.id)?.pending.length || 0) === 0).length;
+    // Marks are measured as student/subject entries, not as students who have
+    // finished every subject. The second definition showed 0% for a class with
+    // twenty marks already entered but no single child finished, and disagreed
+    // with the school dashboard and with what the submit gate actually asks for.
+    const marksExpected = students.length * subjects.length;
+    const marksEntered = subjectStats.reduce((sum, subject) => sum + subject.done, 0);
     const ready =
       students.length > 0 &&
       subjectStats.every((s) => s.done === students.length) &&
       attDone === students.length &&
       (allTraits.length === 0 || traitsDone === students.length) &&
       remarksDone === students.length;
-    return { n: students.length, subjectStats, attDone, traitsDone, remarksDone, scoresDone, ready, hasTraits: allTraits.length > 0 };
+    return {
+      n: students.length,
+      subjectStats,
+      attDone,
+      traitsDone,
+      remarksDone,
+      marksEntered,
+      marksExpected,
+      ready,
+      hasTraits: allTraits.length > 0,
+    };
   }, [students, subjects, summaries, attendance, traitValues, remarks, psychomotorTraits, affectiveTraits]);
 
   // ── Submit ──
@@ -662,7 +677,11 @@ export default function PrepareReportCardPage() {
 
       {/* Progress indicators */}
       <Card variant="default" className="space-y-2">
-        <ProgressBar label="Academic Scores" pct={(completion.scoresDone / (completion.n || 1)) * 100} />
+        <ProgressBar
+          label="Academic Scores"
+          detail={`${completion.marksEntered} of ${completion.marksExpected}`}
+          pct={completion.marksExpected > 0 ? (completion.marksEntered / completion.marksExpected) * 100 : 0}
+        />
         <ProgressBar label="Attendance" pct={(completion.attDone / (completion.n || 1)) * 100} />
         {completion.hasTraits && <ProgressBar label="Psychomotor & Affective" pct={(completion.traitsDone / (completion.n || 1)) * 100} />}
         <ProgressBar label="Remarks" pct={(completion.remarksDone / (completion.n || 1)) * 100} />
