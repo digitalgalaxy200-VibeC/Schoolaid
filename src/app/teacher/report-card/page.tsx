@@ -10,6 +10,7 @@ import {
   studentSummary, computePositions,
 } from "./lib";
 import { saveDraft, loadDraft, clearDraft } from "./draft";
+import { bandForScore } from "@/lib/grading";
 import { formatDateTime } from "@/lib/dates";
 import type { ReportCardData } from "@/lib/types/report-card";
 
@@ -450,7 +451,7 @@ export default function PrepareReportCardPage() {
         assessmentComponents: components.map((c, i) => ({ id: c.id, name: c.name, max_score: c.maximum_score, order: i })),
         subjects: (sum?.totals || []).map(({ subject, total }) => {
           const pct = total !== null && maxTotal > 0 ? (total / maxTotal) * 100 : null;
-          const gradeRow = pct !== null ? grading.find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score)) : null;
+          const gradeRow = pct !== null ? bandForScore(pct, grading) : null;
           const cScores: Record<string, number | null> = {};
           for (const sc of scores) { if (sc.student_id === s.id && sc.subject_id === subject.id) cScores[sc.component_id] = sc.score; }
           return { id: subject.id, name: subject.name, total_score: total, grade: gradeRow?.grade || "N/A", remark: gradeRow?.remark || "Pending", component_scores: cScores };

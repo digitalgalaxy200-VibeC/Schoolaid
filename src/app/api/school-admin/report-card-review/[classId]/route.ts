@@ -5,6 +5,7 @@ import { getActiveTerm, resolveReportCardDesign, resolveTemplateRows } from "@/l
 import { buildSnapshotPatch } from "@/lib/report-card-snapshot";
 import { resolveDevelopmentalTemplateForClass } from "@/lib/developmental/service";
 import { visibleCategories } from "@/lib/developmental/types";
+import { bandForScore } from "@/lib/grading";
 
 export async function GET(request: Request, { params }: { params: Promise<{ classId: string }> }) {
   const { authorized, school_id } = await verifySchoolAdmin();
@@ -385,7 +386,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
 
       const total = rows.reduce((sum, s) => sum + (Number(s.score) || 0), 0);
       const pct = maxTotal > 0 ? (total / maxTotal) * 100 : 0;
-      const gradeRow = (gradingRows as any[]).find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score));
+      const gradeRow = bandForScore(pct, gradingRows as any[]);
       const gradeLetter = gradeRow?.grade || "N/A";
 
       if (existing?.published) {
@@ -472,7 +473,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
     
     let remark = "";
     const matchedGrade = hasGradingRows
-      ? (gradingRows as any[]).find((g: any) => average >= Number(g.minimum_score) && average <= Number(g.maximum_score))
+      ? bandForScore(average, gradingRows as any[])
       : undefined;
 
     if (matchedGrade?.principal_remark) {

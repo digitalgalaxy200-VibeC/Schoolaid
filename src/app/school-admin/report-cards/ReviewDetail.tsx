@@ -6,6 +6,7 @@ import { studentSummary, computePositions, ordinal } from "@/app/teacher/report-
 import { ReportCardUI } from "@/components/report-card/ReportCardUI";
 import { ReportCardData } from "@/lib/types/report-card";
 import { formatDateTime } from "@/lib/dates";
+import { bandForScore } from "@/lib/grading";
 
 type Student = { id: string; admission_no: string; name: string; photo_url: string | null; gender?: string | null };
 type Subject = { id: string; name: string };
@@ -266,7 +267,7 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
         assessmentComponents: components.map((c, i) => ({ id: c.id, name: c.name, max_score: c.maximum_score, order: i })),
         subjects: sum?.totals.map(({ subject, total }) => {
           const pct = total !== null && maxTotal > 0 ? (total / maxTotal) * 100 : null;
-          const gradeRow = pct !== null ? gradingRows.find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score)) : null;
+          const gradeRow = pct !== null ? bandForScore(pct, gradingRows) : null;
           const cScores: Record<string, number | null> = {};
           for (const sc of scores) { if (sc.student_id === s.id && (sc.subject_id === subject.id || !sc.subject_id)) cScores[sc.component_id] = sc.score; }
           return { id: subject.id, name: subject.name, total_score: total, grade: gradeRow?.grade || "N/A", remark: gradeRow?.remark || "Pending", component_scores: cScores };
@@ -306,7 +307,7 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
       const isMale = s.gender?.toLowerCase() === "male" || s.gender?.toLowerCase() === "m";
       const heShe = isFemale ? "She" : isMale ? "He" : "They";
       const hisHer = isFemale ? "her" : isMale ? "his" : "their";
-      const matchedGrade = gradingRows.find((g) => avg >= Number(g.minimum_score) && avg <= Number(g.maximum_score));
+      const matchedGrade = bandForScore(avg, gradingRows);
       if (matchedGrade?.principal_remark) {
         return matchedGrade.principal_remark
           .replace(/{name}/gi, firstName)

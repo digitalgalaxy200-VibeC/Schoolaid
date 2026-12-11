@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
 import { getTeacherByProfile, isClassTeacher, getActiveTerm, isLocked, resolveTemplateRows } from "@/lib/report-card";
+import { bandForScore } from "@/lib/grading";
 
 export async function POST(request: Request) {
   const { authorized, school_id, userId, all_classes } = await verifyTeacher();
@@ -168,7 +169,7 @@ export async function POST(request: Request) {
 
       let remark = "";
       const matchedGrade = hasGradingRows
-        ? (gradingRows as any[]).find((g: any) => avg >= Number(g.minimum_score) && avg <= Number(g.maximum_score))
+        ? bandForScore(avg, gradingRows as any[])
         : undefined;
 
       if (matchedGrade?.principal_remark) {
