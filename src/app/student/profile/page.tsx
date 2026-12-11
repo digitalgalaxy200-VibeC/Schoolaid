@@ -104,7 +104,7 @@ export default function StudentProfilePage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-md">
+    <div className="space-y-6 animate-fade-in max-w-md tablet:max-w-2xl">
       <div>
         <h1 className="text-h1 font-bold">My Profile</h1>
         <p className="text-small text-text-muted mt-1">
@@ -128,12 +128,25 @@ export default function StudentProfilePage() {
       {/* Completion first: it is the reason the student opened this page. */}
       {details ? (
         <Card variant="default" className="shadow-sm">
-          <div className="p-5">
+          <div className="p-5 space-y-3">
             <ProfileProgress
               percent={details.percent}
               complete={details.complete}
               gate={details.gate}
             />
+            {/* A student who lands here after signing in should not have to work
+                out where to begin: one obvious button, at the top, that takes
+                them straight to the fields. */}
+            <Button
+              fullWidth
+              onClick={() =>
+                document
+                  .getElementById("profile-details")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+            >
+              {details.complete ? "Update my details" : "Start profile completion"}
+            </Button>
           </div>
         </Card>
       ) : null}
@@ -141,6 +154,7 @@ export default function StudentProfilePage() {
       {/* One form, one save. Splitting these across two cards meant a student
           could fill in the top half and never notice the second Save. */}
       {details ? (
+        <div id="profile-details" className="scroll-mt-4">
         <ProfileDetailsForm
           role="student"
           initial={details}
@@ -209,6 +223,7 @@ export default function StudentProfilePage() {
             </div>
           }
         />
+        </div>
       ) : null}
 
       {/* Account Actions */}

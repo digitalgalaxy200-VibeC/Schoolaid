@@ -363,55 +363,59 @@ export function ProfileDetailsForm({
                 Optional, but each one helps the school reach you and keeps your record complete.
               </p>
             </div>
-            {STUDENT_EXTRAS.map((field) => {
-              const value = extras[field.key] ?? "";
+            {/* Two columns from tablet up: the same questions, half the scroll,
+                and a single column on a phone where it reads naturally. */}
+            <div className="grid grid-cols-1 tablet:grid-cols-2 gap-4">
+              {STUDENT_EXTRAS.map((field) => {
+                const value = extras[field.key] ?? "";
 
-              if (field.options) {
+                if (field.options) {
+                  return (
+                    <div key={field.key} className="space-y-1">
+                      <label
+                        className="text-caption font-medium text-text-primary"
+                        htmlFor={`${role}-${field.key}`}
+                      >
+                        {field.label}
+                      </label>
+                      <select
+                        id={`${role}-${field.key}`}
+                        className="w-full rounded-lg border border-border bg-surface px-3.5 h-[42px] text-body text-text-primary focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        value={value}
+                        onChange={(e) =>
+                          setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                      >
+                        <option value="">Select {field.label.toLowerCase()}</option>
+                        {optionsWithValue(field.options, value).map((option) => (
+                          <option key={option} value={option}>
+                            {option}
+                          </option>
+                        ))}
+                      </select>
+                      {field.hint ? (
+                        <p className="text-caption text-text-muted">{field.hint}</p>
+                      ) : null}
+                    </div>
+                  );
+                }
+
                 return (
-                  <div key={field.key} className="space-y-1">
-                    <label
-                      className="text-caption font-medium text-text-primary"
-                      htmlFor={`${role}-${field.key}`}
-                    >
-                      {field.label}
-                    </label>
-                    <select
-                      id={`${role}-${field.key}`}
-                      className="w-full rounded-lg border border-border bg-surface px-3.5 h-[42px] text-body text-text-primary focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                      value={value}
-                      onChange={(e) =>
-                        setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))
-                      }
-                    >
-                      <option value="">Select {field.label.toLowerCase()}</option>
-                      {optionsWithValue(field.options, value).map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                    {field.hint ? (
-                      <p className="text-caption text-text-muted">{field.hint}</p>
-                    ) : null}
-                  </div>
+                  <Input
+                    key={field.key}
+                    label={field.label}
+                    type={field.type ?? "text"}
+                    value={value}
+                    onChange={(e) => setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                    hint={field.hint}
+                  />
                 );
-              }
-
-              return (
-                <Input
-                  key={field.key}
-                  label={field.label}
-                  type={field.type ?? "text"}
-                  value={value}
-                  onChange={(e) => setExtras((prev) => ({ ...prev, [field.key]: e.target.value }))}
-                  hint={field.hint}
-                />
-              );
-            })}
+              })}
+            </div>
           </div>
         ) : null}
 
-        <Button type="submit" loading={saving}>
+        <Button type="submit" loading={saving} fullWidth>
           Save details
         </Button>
       </form>
