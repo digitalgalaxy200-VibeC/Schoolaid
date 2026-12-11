@@ -131,9 +131,21 @@ export default async function SuperAdminDashboard() {
         .from("schools")
         .select("id, name, address, subscription_status, is_archived, created_at, pipeline_stage, country")
         .eq("is_archived", false),
-      supabase.from("profiles").select("id, school_id, created_at, is_active, last_login_at"),
-      supabase.from("students").select("id, school_id"),
-      supabase.from("teachers").select("id, school_id, profile_id"),
+      supabase.from("profiles").select("id, school_id, created_at, is_active, last_login_at").eq("is_active", true),
+      // ACTIVE STUDENTS ONLY — the roster each school is actually running.
+      // Archived children are still rows on file, but counting them made a
+      // dormant school look live and inflated every figure on this page.
+      // Same rule as the student list: account on, enrolment not ended.
+      supabase
+        .from("students")
+        .select("id, school_id, profiles!inner(is_active)")
+        .eq("is_active", true)
+        .eq("profiles.is_active", true)
+        .neq("status", "graduated"),
+      supabase
+        .from("teachers")
+        .select("id, school_id, profile_id, profiles!inner(is_active)")
+        .eq("profiles.is_active", true),
       supabase.from("subscriptions").select("id, plan, status, school_id"),
       supabase.from("inquiries").select("id, status, source"),
       supabase
@@ -257,7 +269,7 @@ export default async function SuperAdminDashboard() {
       let risk: Risk = "ok";
 
       if (staffTotal === 0) {
-        reasons.push("No staff account");
+        reasons.push("No active staff");
         risk = "high";
       } else if (staffActive === 0) {
         reasons.push("No staff signed in this week");
@@ -265,7 +277,7 @@ export default async function SuperAdminDashboard() {
       }
 
       if (studentCount === 0) {
-        reasons.push("No students on file");
+        reasons.push("No active students");
         if (risk === "ok") risk = "medium";
       } else if (scores === 0) {
         reasons.push("No scores in the last 30 days");
@@ -358,7 +370,7 @@ export default async function SuperAdminDashboard() {
     },
     {
       key: "no-staff",
-      label: "Schools with no staff account",
+      label: "Schools with no active staff",
       count: noStaff,
       detail: "Nobody can sign in yet, so nothing can be entered.",
       href: "/super-admin/schools",
@@ -367,7 +379,7 @@ export default async function SuperAdminDashboard() {
     },
     {
       key: "no-students",
-      label: "Schools with no students on file",
+      label: "Schools with no active students",
       count: noStudents,
       detail: "Onboarding has started but the roster is empty.",
       href: "/super-admin/schools",
@@ -384,8 +396,8 @@ export default async function SuperAdminDashboard() {
             Welcome back, {firstName}
           </h1>
           <p className="mt-1 text-sm text-text-secondary">
-            {schools.length} school{schools.length === 1 ? "" : "s"} · {totalStudents} student
-            {totalStudents === 1 ? "" : "s"} on file · {activeUsers7d} user
+            {schools.length} school{schools.length === 1 ? "" : "s"} · {totalStudents} active
+            student{totalStudents === 1 ? "" : "s"} · {activeUsers7d} user
             {activeUsers7d === 1 ? "" : "s"} signed in this week
           </p>
         </div>
@@ -438,7 +450,7 @@ export default async function SuperAdminDashboard() {
             title="Live schools"
             value={liveSchools}
             icon={<School className="h-6 w-6" />}
-            hint="Has staff or students"
+            hint="Has active staff or students"
             delta={
               newSchoolsThisMonth > 0
                 ? `+${newSchoolsThisMonth} added this month`
@@ -446,7 +458,7 @@ export default async function SuperAdminDashboard() {
             }
           />
           <KPICard
-            title="Students on file"
+            title="Active students"
             value={totalStudents}
             icon={<Users className="h-6 w-6" />}
             delta={`${newUsersThisMonth} new user account${newUsersThisMonth === 1 ? "" : "s"} this month`}
@@ -648,7 +660,7 @@ export default async function SuperAdminDashboard() {
             </div>
           </div>
           <p className="mt-4 text-caption text-text-muted">
-            {everSignedIn} of {profiles.length} accounts have ever signed in.
+            {everSignedIn} of {profiles.length} active accounts have ever signed in.
           </p>
         </div>
         <div className="rounded-2xl border border-border bg-surface p-5">

@@ -81,7 +81,7 @@ export function SchoolsTable({ initialSchools }: SchoolsTableProps) {
                 <th className="px-6 py-4 font-medium">School Name</th>
                 <th className="px-6 py-4 font-medium">Location</th>
                 <th className="px-6 py-4 font-medium">Plan</th>
-                <th className="px-6 py-4 font-medium">Users</th>
+                <th className="px-6 py-4 font-medium">Active users</th>
                 <th className="px-6 py-4 font-medium">Last Active</th>
                 <th className="px-6 py-4 font-medium">Status</th>
                 <th className="px-6 py-4 font-medium text-right">Actions</th>
