@@ -27,14 +27,20 @@ export async function GET(request: Request) {
   // Students (alphabetical by name, active only)
   const { data: studentsRaw } = await supabase
     .from("students")
-    .select("id, student_id, photo_url, profiles!inner(full_name, is_active)")
+    .select("id, student_id, photo_url, gender, profiles!inner(full_name, is_active)")
     .eq("school_id", school_id)
     .eq("class_id", classId)
     .eq("profiles.is_active", true);
   const students = (studentsRaw || [])
     .map((s: any) => {
       const p = Array.isArray(s.profiles) ? s.profiles[0] : s.profiles;
-      return { id: s.id, student_id: s.student_id, photo_url: s.photo_url, name: p?.full_name || "Unknown" };
+      return {
+        id: s.id,
+        student_id: s.student_id,
+        photo_url: s.photo_url,
+        name: p?.full_name || "Unknown",
+        gender: s.gender ?? null,
+      };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
