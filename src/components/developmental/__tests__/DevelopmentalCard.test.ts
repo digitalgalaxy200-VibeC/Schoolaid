@@ -129,6 +129,18 @@ describe("DevelopmentalCard — v2 category colours", () => {
     expect(markup).toContain("PRINCIPAL&#x27;S REMARK");
   });
 
+  it("prints the gender the school recorded", () => {
+    // The card used to be handed gender: null by every caller, so a child with a
+    // gender on file still printed a dash.
+    expect(markup).toContain("Female");
+
+    const without = render({
+      ...cardData(),
+      student: { ...cardData().student, gender: null },
+    });
+    expect(without).not.toContain("Female");
+  });
+
   it("gives a school-specific category a fallback icon and colour", () => {
     const custom: Category[] = [
       {

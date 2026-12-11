@@ -49,7 +49,7 @@ export function PreviewModal({
       phone: school?.phone || null,
       motto: school?.motto || null,
     },
-    student: { name: student.name, admission_no: student.admission_no, photo_url: student.photo_url, gender: null, dob: null },
+    student: { name: student.name, admission_no: student.admission_no, photo_url: student.photo_url, gender: student.gender ?? null, dob: null },
     classInfo: { className, position, totalStudents },
     termInfo: { session: termLabel.split(" — ")[0] || termLabel, term: termLabel.split(" — ")[1] || "Terminal Report Card" },
     academic: {

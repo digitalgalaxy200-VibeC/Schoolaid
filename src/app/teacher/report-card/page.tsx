@@ -459,7 +459,7 @@ export default function PrepareReportCardPage() {
         phone: school?.phone || null,
         motto: school?.motto || null,
       },
-      student: { name: s.name, admission_no: s.admission_no, photo_url: s.photo_url, gender: null, dob: null },
+      student: { name: s.name, admission_no: s.admission_no, photo_url: s.photo_url, gender: s.gender ?? null, dob: null },
       classInfo: { className: currentClass?.name || "", position: pos || null, totalStudents: students.length },
       termInfo: { session: termLabel.split(" — ")[0] || termLabel, term: termLabel.split(" — ")[1] || "Terminal Report Card" },
       academic: {

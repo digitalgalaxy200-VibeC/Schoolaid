@@ -12,6 +12,7 @@ type Student = {
   admission_no: string;
   name: string;
   photo_url: string | null;
+  gender?: string | null;
 };
 
 type Detail = {
@@ -230,7 +231,7 @@ export function DevelopmentalReviewDetail({
         session: activeTerm.session_name,
         photo_url: student.photo_url,
         admission_no: student.admission_no,
-        gender: null,
+        gender: student.gender ?? null,
       },
       attendance: {
         daysOpened: att?.days_school_opened ?? null,
