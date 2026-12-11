@@ -8,6 +8,7 @@ import {
 } from "./lib";
 import { useRef, useState } from "react";
 import { bandForScore } from "@/lib/grading";
+import { reportFileName } from "@/lib/report-filename";
 
 interface Props {
   isOpen: boolean; onClose: () => void;
@@ -104,7 +105,12 @@ export function PreviewModal({
       
       const opt = {
         margin: 0,
-        filename: `${student.name.replace(/\s+/g, "_")}_${className.replace(/\s+/g, "")}_${termLabel.split(" — ").pop()?.replace(/\s+/g, "_") || "Term"}_ReportCard_Draft.pdf`,
+        filename: reportFileName({
+          studentName: student.name,
+          term: termLabel.split(" — ")[1] || termLabel,
+          session: termLabel.split(" — ")[0] || "",
+          suffix: "Draft",
+        }),
         image: { type: 'jpeg' as const, quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' as const }

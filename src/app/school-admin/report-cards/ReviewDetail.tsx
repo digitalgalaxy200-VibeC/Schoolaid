@@ -7,6 +7,7 @@ import { ReportCardUI } from "@/components/report-card/ReportCardUI";
 import { ReportCardData } from "@/lib/types/report-card";
 import { formatDateTime } from "@/lib/dates";
 import { bandForScore } from "@/lib/grading";
+import { reportFileName } from "@/lib/report-filename";
 
 type Student = { id: string; admission_no: string; name: string; photo_url: string | null; gender?: string | null };
 type Subject = { id: string; name: string };
@@ -134,7 +135,11 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
       if (!element) { clearTimeout(safety); setDownloading(false); return; }
       const opt = {
         margin: 0,
-        filename: `${studentName.replace(/\s+/g, "_")}_${cls.name.replace(/\s+/g, "")}_${activeTerm.name.replace(/\s+/g, "_")}_ReportCard.pdf`,
+        filename: reportFileName({
+          studentName,
+          term: activeTerm.name,
+          session: activeTerm.session_name,
+        }),
         image: { type: 'jpeg' as const, quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' as const }
@@ -181,7 +186,11 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
           const blob = pdf.output("blob");
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
-          a.href = url; a.download = `${s.name.replace(/\s+/g, "_")}_${cls.name.replace(/\s+/g, "")}_${activeTerm.name.replace(/\s+/g, "_")}_ReportCard.pdf`;
+          a.href = url; a.download = reportFileName({
+            studentName: s.name,
+            term: activeTerm.name,
+            session: activeTerm.session_name,
+          });
           document.body.appendChild(a); a.click(); document.body.removeChild(a);
           URL.revokeObjectURL(url);
         }
