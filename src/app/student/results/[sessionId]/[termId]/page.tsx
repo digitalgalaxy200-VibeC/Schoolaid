@@ -9,6 +9,7 @@ import {
   type DevelopmentalCardData,
 } from "@/components/developmental/DevelopmentalCard";
 import { ReportCardData } from "@/lib/types/report-card";
+import { bandForScore } from "@/lib/grading";
 import { useRef } from "react";
 
 interface ReportData {
@@ -287,7 +288,7 @@ export default function ReportCardPage() {
   const grandTotal = data.results.reduce((sum, r) => sum + (Number(r.total_score) || 0), 0);
   const maxPossibleTotal = data.results.length > 0 ? (data.grading_scales[0]?.maximum_score || 100) * data.results.length : 0;
   const average = data.results.length > 0 && maxPossibleTotal > 0 ? (grandTotal / maxPossibleTotal) * 100 : 0;
-  const overallGradeRow = data.grading_scales.find(g => average >= Number(g.minimum_score) && average <= Number(g.maximum_score));
+  const overallGradeRow = bandForScore(average, data.grading_scales);
 
   const reportData: ReportCardData = {
     school: {

@@ -1,3 +1,5 @@
+import { bandForScore } from "@/lib/grading";
+
 export type Student = { id: string; admission_no: string; name: string; photo_url: string | null; gender?: string | null };
 export type Subject = { id: string; name: string };
 export type GradingRow = { grade: string; minimum_score: number; maximum_score: number; remark: string | null; principal_remark?: string | null };
@@ -14,13 +16,11 @@ export const TRAIT_RATINGS = [
 ];
 
 export function gradeFor(pct: number, rows: GradingRow[]): string {
-  const r = rows.find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score));
-  return r?.grade || "N/A";
+  return bandForScore(pct, rows)?.grade || "N/A";
 }
 
 export function gradeRemarkFor(pct: number, rows: GradingRow[]): string {
-  const r = rows.find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score));
-  return r?.remark || "";
+  return bandForScore(pct, rows)?.remark || "";
 }
 
 /** Per-student, per-subject total; null when no score rows exist for that subject. */
@@ -46,7 +46,9 @@ export function studentSummary(
     totals,
     grand,
     average: avg,
-    grade: gradeFor(avg, grading),
+    // No marks means no grade. Grading an all-dash row scored it 0, which the
+    // 0–39 band turns into an "F" for a child who simply has not been assessed.
+    grade: done.length > 0 ? gradeFor(avg, grading) : "",
     pending: totals.filter((t) => t.total === null).map((t) => t.subject.name),
     offeredCount: done.length,
   };
@@ -176,9 +178,7 @@ export function generatePrincipalRemark(
   const hisHer = isFemale ? "her" : isMale ? "his" : "their";
 
   // Priority 1: Use configured principal_remark template
-  const matchedGrade = gradingRows.find(
-    (g) => average >= Number(g.minimum_score) && average <= Number(g.maximum_score)
-  );
+  const matchedGrade = bandForScore(average, gradingRows);
 
   if (matchedGrade?.principal_remark) {
     return matchedGrade.principal_remark

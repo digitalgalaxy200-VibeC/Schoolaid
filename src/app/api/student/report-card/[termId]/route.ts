@@ -4,6 +4,7 @@ import { getServiceClient } from "@/lib/supabase/service";
 import { isTermApprovedForStudent, isTermRetractedForStudent, resolveReportCardDesign, resolveTemplateRows } from "@/lib/report-card";
 import { readConfigurationSnapshot, resolveCardConfiguration } from "@/lib/report-card-snapshot";
 import type { ReportCardDesign } from "@/lib/types/report-card";
+import { bandForScore } from "@/lib/grading";
 
 /** One row of a grading key, whether the live table or a publication snapshot supplied it. */
 type GradingScaleRow = {
@@ -259,7 +260,7 @@ export async function GET(
   if (offeredCount > 0 && !isManualComment && !hasFrozenRemark) {
     const average = offeredTotals.reduce((a, b) => a + b, 0) / offeredCount;
     const matchedGrade = gradingScales.length > 0
-      ? gradingScales.find((g) => average >= Number(g.minimum_score) && average <= Number(g.maximum_score))
+      ? bandForScore(average, gradingScales)
       : undefined;
     
     const studentProfile = student.profiles as any;

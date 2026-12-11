@@ -88,11 +88,22 @@ function ReadinessRowView({ row }: { row: ReadinessRow }) {
       </div>
       <p className="text-caption text-text-muted mt-1">
         {measured
-          ? `${row.entered} of ${row.expected} student-subject entries · ${row.studentCount} students, ${row.subjectCount} subjects`
+          ? `${row.entered} of ${row.expected} entries · ${row.studentCount} students, ${row.subjectCount} subjects`
           : row.componentCount === 0
             ? "No assessment components are set up for this class yet."
             : "No subjects or students are assigned to this class yet."}
       </p>
+      {measured && (
+        // The four things the total is made of, so a class sitting at 84% shows
+        // straight away whether the gap is marks, traits, attendance or remarks.
+        <p className="text-caption text-text-muted mt-0.5">
+          Marks {row.marks.entered}/{row.marks.expected} · Attendance{" "}
+          {row.attendance.entered}/{row.attendance.expected}
+          {row.traitCount > 0 &&
+            ` · Traits ${row.traits.entered}/${row.traits.expected}`}{" "}
+          · Remarks {row.remarks.entered}/{row.remarks.expected}
+        </p>
+      )}
     </div>
   );
 }
@@ -395,7 +406,8 @@ export default function SchoolAdminDashboard() {
             <div>
               <h2 className="text-h3 font-bold">Results readiness</h2>
               <p className="text-caption text-text-muted mt-0.5">
-                Marks recorded against the marks expected for the term.
+                Marks, attendance, Psychomotor &amp; Affective traits and remarks recorded against what
+                the term expects.
               </p>
             </div>
             {overallReadiness !== null && (

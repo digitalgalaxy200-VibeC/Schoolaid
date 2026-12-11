@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { verifyTeacher } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
+import { bandForScore } from "@/lib/grading";
 
 // Helper: extract name from Supabase join result (array or object)
 const getName = (obj: any, field = "name") => {
@@ -165,7 +166,7 @@ export async function GET(request: Request) {
     // Grade
     let grade = "-";
     if (gradingRows.length > 0) {
-      const matched = gradingRows.find((g) => average >= g.minimum_score && average <= g.maximum_score);
+      const matched = bandForScore(average, gradingRows as any[]);
       if (matched) grade = matched.grade;
     }
 

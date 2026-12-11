@@ -190,6 +190,81 @@ export async function GET() {
     else studentsByClass.set(student.class_id, [student.id]);
   }
 
+  // ── Traits the class must rate (psychomotor + affective) ──────────────────
+  // The same class → level → school fallback the teacher screen uses, resolved in
+  // bulk here so the dashboard does not run it once per class.
+  const [
+    { data: classPsyLinks },
+    { data: classAffLinks },
+    { data: levelPsyLinks },
+    { data: levelAffLinks },
+    { data: psyTemplates },
+    { data: affTemplates },
+  ] = await Promise.all([
+    supabase.from("class_psychomotor_templates").select("class_id, template_id").eq("school_id", school_id),
+    supabase.from("class_affective_templates").select("class_id, template_id").eq("school_id", school_id),
+    supabase.from("level_psychomotor_templates").select("level_id, template_id").eq("school_id", school_id),
+    supabase.from("level_affective_templates").select("level_id, template_id").eq("school_id", school_id),
+    supabase.from("psychomotor_templates").select("id").eq("school_id", school_id),
+    supabase.from("affective_templates").select("id").eq("school_id", school_id),
+  ]);
+
+  const psyTemplateIds = (psyTemplates ?? []).map((row) => row.id as string);
+  const affTemplateIds = (affTemplates ?? []).map((row) => row.id as string);
+
+  const [{ data: psyRows }, { data: affRows }] = await Promise.all([
+    psyTemplateIds.length
+      ? supabase.from("psychomotor_rows").select("id, template_id").in("template_id", psyTemplateIds)
+      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
+    affTemplateIds.length
+      ? supabase.from("affective_rows").select("id, template_id").in("template_id", affTemplateIds)
+      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
+  ]);
+
+  const rowsByPsychoTemplate = new Map<string, string[]>();
+  for (const row of psyRows ?? []) {
+    const list = rowsByPsychoTemplate.get(row.template_id);
+    if (list) list.push(row.id);
+    else rowsByPsychoTemplate.set(row.template_id, [row.id]);
+  }
+  const rowsByAffectiveTemplate = new Map<string, string[]>();
+  for (const row of affRows ?? []) {
+    const list = rowsByAffectiveTemplate.get(row.template_id);
+    if (list) list.push(row.id);
+    else rowsByAffectiveTemplate.set(row.template_id, [row.id]);
+  }
+
+  /** class id -> the trait ids that class must rate, both domains together. */
+  const traitsByClass = new Map<string, string[]>();
+  const classPsyMap = new Map(
+    (classPsyLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
+  );
+  const classAffMap = new Map(
+    (classAffLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
+  );
+  const levelPsyMap = new Map(
+    (levelPsyLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
+  );
+  const levelAffMap = new Map(
+    (levelAffLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
+  );
+
+  for (const cls of classes) {
+    const psyId =
+      classPsyMap.get(cls.id) ??
+      (cls.academic_level_id ? levelPsyMap.get(cls.academic_level_id) : undefined) ??
+      psyTemplateIds[0];
+    const affId =
+      classAffMap.get(cls.id) ??
+      (cls.academic_level_id ? levelAffMap.get(cls.academic_level_id) : undefined) ??
+      affTemplateIds[0];
+
+    traitsByClass.set(cls.id, [
+      ...(psyId ? rowsByPsychoTemplate.get(psyId) ?? [] : []),
+      ...(affId ? rowsByAffectiveTemplate.get(affId) ?? [] : []),
+    ]);
+  }
+
   const readinessInputs: ReadinessInput[] = classes
     // Early Years classes are assessed by observation, not by subject marks.
     // Their work lives in developmental ratings/submissions, so an academic
@@ -213,6 +288,7 @@ export async function GET() {
         studentIds: studentsByClass.get(cls.id) ?? [],
         subjectIds: subjectsByClass.get(cls.id) ?? [],
         componentIds: templateId ? rowsByTemplate.get(templateId) ?? [] : [],
+        traitIds: traitsByClass.get(cls.id) ?? [],
       };
     });
 
@@ -228,7 +304,16 @@ export async function GET() {
 
   const today = schoolTodayISO();
 
-  const [scoresRes, submissionsRes, attendanceRes, setupReport] = await Promise.all([
+  const [
+    scoresRes,
+    submissionsRes,
+    attendanceRes,
+    attendanceRecordsRes,
+    commentsRes,
+    psychoScoresRes,
+    affScoresRes,
+    setupReport,
+  ] = await Promise.all([
     termRow
       ? supabase
           .from("student_scores")
@@ -255,6 +340,34 @@ export async function GET() {
       .select("student_id, class_id, status")
       .eq("school_id", school_id)
       .eq("date", today),
+    termRow
+      ? supabase
+          .from("attendance_records")
+          .select("student_id, days_school_opened, days_present")
+          .eq("school_id", school_id)
+          .eq("term_id", termRow.id)
+      : Promise.resolve({ data: [] as { student_id: string; days_school_opened: number | null; days_present: number | null }[] }),
+    termRow
+      ? supabase
+          .from("teacher_comments")
+          .select("student_id, comment")
+          .eq("school_id", school_id)
+          .eq("term_id", termRow.id)
+      : Promise.resolve({ data: [] as { student_id: string; comment: string | null }[] }),
+    termRow
+      ? supabase
+          .from("psychomotor_scores")
+          .select("student_id, trait_id")
+          .eq("school_id", school_id)
+          .eq("term_id", termRow.id)
+      : Promise.resolve({ data: [] as { student_id: string; trait_id: string }[] }),
+    termRow
+      ? supabase
+          .from("affective_scores")
+          .select("student_id, trait_id")
+          .eq("school_id", school_id)
+          .eq("term_id", termRow.id)
+      : Promise.resolve({ data: [] as { student_id: string; trait_id: string }[] }),
     buildSetupReport(supabase, school_id).catch((err) => {
       console.error("[dashboard-summary] setup report failed:", err);
       return null;
@@ -262,7 +375,27 @@ export async function GET() {
   ]);
 
   const readiness = termRow
-    ? computeReadiness(readinessInputs, (scoresRes.data || []) as ScoreRow[])
+    ? computeReadiness(readinessInputs, {
+        scores: (scoresRes.data || []) as ScoreRow[],
+        // A record with both day counts filled is what the teacher's gate accepts.
+        attendanceStudentIds: ((attendanceRecordsRes.data || []) as {
+          student_id: string;
+          days_school_opened: number | null;
+          days_present: number | null;
+        }[])
+          .filter((row) => row.days_school_opened != null && row.days_present != null)
+          .map((row) => row.student_id),
+        remarkStudentIds: ((commentsRes.data || []) as {
+          student_id: string;
+          comment: string | null;
+        }[])
+          .filter((row) => Boolean(row.comment && row.comment.trim()))
+          .map((row) => row.student_id),
+        traitRatings: [
+          ...((psychoScoresRes.data || []) as { student_id: string; trait_id: string }[]),
+          ...((affScoresRes.data || []) as { student_id: string; trait_id: string }[]),
+        ],
+      })
     : [];
 
   // Readiness is a headline number; a failed read must not be reported as 0%.

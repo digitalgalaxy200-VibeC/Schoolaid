@@ -7,6 +7,7 @@ import {
   studentSummary, ordinal,
 } from "./lib";
 import { useRef, useState } from "react";
+import { bandForScore } from "@/lib/grading";
 
 interface Props {
   isOpen: boolean; onClose: () => void;
@@ -57,7 +58,7 @@ export function PreviewModal({
       })),
       subjects: summary.totals.map(({ subject, total }) => {
         const pct = total !== null && maxTotal > 0 ? (total / maxTotal) * 100 : null;
-        const gradeRow = pct !== null ? grading.find((g) => pct >= Number(g.minimum_score) && pct <= Number(g.maximum_score)) : null;
+        const gradeRow = pct !== null ? bandForScore(pct, grading) : null;
         
         const cScores: Record<string, number | null> = {};
         for (const sc of scores) {

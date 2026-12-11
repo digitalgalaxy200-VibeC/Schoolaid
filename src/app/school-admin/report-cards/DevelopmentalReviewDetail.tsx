@@ -143,6 +143,41 @@ export function DevelopmentalReviewDetail({
     }
   };
 
+  /**
+   * Writes the remark from the child's own ticks, attendance and (when it exists)
+   * the previous assessment. The AI is asked first; if it is switched off or
+   * fails, the server saves the deterministic wording and says which was used, so
+   * the screen never pretends an AI answer arrived when it did not.
+   */
+  const generateRemarkWithAi = async (studentId: string) => {
+    setSavingRemark(studentId);
+    try {
+      const res = await fetch("/api/school-admin/developmental/ai-remark", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ student_id: studentId, term_id: activeTerm.id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(body.error || "Could not generate the remark");
+        return;
+      }
+      const comment = (body.comment as string) || "";
+      setRemarkDraft(comment);
+      setPrincipalRemarks((current) => ({ ...current, [studentId]: comment }));
+      if (body.source === "ai") {
+        toast.success("AI remark written — review it before saving");
+      } else {
+        toast.warning(
+          "Written from the child's ticks",
+          (body.aiError as string) || "AI is not available, so the standard wording was used.",
+        );
+      }
+    } finally {
+      setSavingRemark(null);
+    }
+  };
+
   const resetPrincipalRemark = async (studentId: string) => {
     setSavingRemark(studentId);
     try {
@@ -177,6 +212,7 @@ export function DevelopmentalReviewDetail({
       ratings: template.ratings,
       values,
       attendance: attendanceInput,
+      childName: student.name,
     });
     return {
       school: {
@@ -401,7 +437,7 @@ export function DevelopmentalReviewDetail({
               <h3 className="text-small font-bold">Principal&apos;s remark</h3>
               <span className="text-caption text-text-muted">
                 {principalRemarks[student.id]
-                  ? "Manual — overrides the generated remark"
+                  ? "Saved — this remark will be printed"
                   : "Generated from the ticks when you approve"}
               </span>
             </div>
@@ -413,6 +449,14 @@ export function DevelopmentalReviewDetail({
               className="w-full px-3 py-2 border border-border rounded-lg bg-surface text-small"
             />
             <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void generateRemarkWithAi(student.id)}
+                loading={savingRemark === student.id}
+              >
+                ✨ Generate with AI
+              </Button>
               <Button
                 variant="ghost"
                 size="sm"
