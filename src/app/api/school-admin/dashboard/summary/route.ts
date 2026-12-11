@@ -12,6 +12,98 @@ import { getTermProgress, schoolTodayISO } from "@/lib/school-admin/term";
 import { summarizeDaily, type AttendanceStatus } from "@/lib/attendance/daily";
 import { readFinanceEntitlement } from "@/lib/finance/entitlement";
 import { listResolvedReportCardPolicies } from "@/lib/report-card-policy";
+import { createTtlCache } from "@/lib/ttl-cache";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+type TraitTemplates = {
+  psyTemplateIds: string[];
+  affTemplateIds: string[];
+  rowsByPsychoTemplate: Map<string, string[]>;
+  rowsByAffectiveTemplate: Map<string, string[]>;
+  classPsyMap: Map<string, string>;
+  classAffMap: Map<string, string>;
+  levelPsyMap: Map<string, string>;
+  levelAffMap: Map<string, string>;
+};
+
+/**
+ * Trait templates change only when a school admin edits their traits, so they are
+ * cached per school for a minute. One minute is short enough that an edit shows
+ * up while the admin is still on the screen, and long enough to spare every
+ * dashboard load the eight queries that resolve them.
+ */
+const traitTemplateCache = createTtlCache<string, TraitTemplates>(60_000);
+
+async function loadTraitTemplates(
+  supabase: SupabaseClient,
+  schoolId: string,
+): Promise<TraitTemplates> {
+  const cached = traitTemplateCache.get(schoolId);
+  if (cached) return cached;
+
+  const [
+    { data: classPsyLinks },
+    { data: classAffLinks },
+    { data: levelPsyLinks },
+    { data: levelAffLinks },
+    { data: psyTemplates },
+    { data: affTemplates },
+  ] = await Promise.all([
+    supabase.from("class_psychomotor_templates").select("class_id, template_id").eq("school_id", schoolId),
+    supabase.from("class_affective_templates").select("class_id, template_id").eq("school_id", schoolId),
+    supabase.from("level_psychomotor_templates").select("level_id, template_id").eq("school_id", schoolId),
+    supabase.from("level_affective_templates").select("level_id, template_id").eq("school_id", schoolId),
+    supabase.from("psychomotor_templates").select("id").eq("school_id", schoolId),
+    supabase.from("affective_templates").select("id").eq("school_id", schoolId),
+  ]);
+
+  const psyTemplateIds = (psyTemplates ?? []).map((row) => row.id as string);
+  const affTemplateIds = (affTemplates ?? []).map((row) => row.id as string);
+
+  const [{ data: psyRows }, { data: affRows }] = await Promise.all([
+    psyTemplateIds.length
+      ? supabase.from("psychomotor_rows").select("id, template_id").in("template_id", psyTemplateIds)
+      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
+    affTemplateIds.length
+      ? supabase.from("affective_rows").select("id, template_id").in("template_id", affTemplateIds)
+      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
+  ]);
+
+  const rowsByPsychoTemplate = new Map<string, string[]>();
+  for (const row of psyRows ?? []) {
+    const list = rowsByPsychoTemplate.get(row.template_id);
+    if (list) list.push(row.id);
+    else rowsByPsychoTemplate.set(row.template_id, [row.id]);
+  }
+  const rowsByAffectiveTemplate = new Map<string, string[]>();
+  for (const row of affRows ?? []) {
+    const list = rowsByAffectiveTemplate.get(row.template_id);
+    if (list) list.push(row.id);
+    else rowsByAffectiveTemplate.set(row.template_id, [row.id]);
+  }
+
+  const value: TraitTemplates = {
+    psyTemplateIds,
+    affTemplateIds,
+    rowsByPsychoTemplate,
+    rowsByAffectiveTemplate,
+    classPsyMap: new Map(
+      (classPsyLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
+    ),
+    classAffMap: new Map(
+      (classAffLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
+    ),
+    levelPsyMap: new Map(
+      (levelPsyLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
+    ),
+    levelAffMap: new Map(
+      (levelAffLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
+    ),
+  };
+
+  traitTemplateCache.set(schoolId, value);
+  return value;
+}
 
 /**
  * GET /api/school-admin/dashboard/summary
@@ -191,63 +283,15 @@ export async function GET() {
   }
 
   // ── Traits the class must rate (psychomotor + affective) ──────────────────
-  // The same class → level → school fallback the teacher screen uses, resolved in
-  // bulk here so the dashboard does not run it once per class.
-  const [
-    { data: classPsyLinks },
-    { data: classAffLinks },
-    { data: levelPsyLinks },
-    { data: levelAffLinks },
-    { data: psyTemplates },
-    { data: affTemplates },
-  ] = await Promise.all([
-    supabase.from("class_psychomotor_templates").select("class_id, template_id").eq("school_id", school_id),
-    supabase.from("class_affective_templates").select("class_id, template_id").eq("school_id", school_id),
-    supabase.from("level_psychomotor_templates").select("level_id, template_id").eq("school_id", school_id),
-    supabase.from("level_affective_templates").select("level_id, template_id").eq("school_id", school_id),
-    supabase.from("psychomotor_templates").select("id").eq("school_id", school_id),
-    supabase.from("affective_templates").select("id").eq("school_id", school_id),
-  ]);
-
-  const psyTemplateIds = (psyTemplates ?? []).map((row) => row.id as string);
-  const affTemplateIds = (affTemplates ?? []).map((row) => row.id as string);
-
-  const [{ data: psyRows }, { data: affRows }] = await Promise.all([
-    psyTemplateIds.length
-      ? supabase.from("psychomotor_rows").select("id, template_id").in("template_id", psyTemplateIds)
-      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
-    affTemplateIds.length
-      ? supabase.from("affective_rows").select("id, template_id").in("template_id", affTemplateIds)
-      : Promise.resolve({ data: [] as { id: string; template_id: string }[] }),
-  ]);
-
-  const rowsByPsychoTemplate = new Map<string, string[]>();
-  for (const row of psyRows ?? []) {
-    const list = rowsByPsychoTemplate.get(row.template_id);
-    if (list) list.push(row.id);
-    else rowsByPsychoTemplate.set(row.template_id, [row.id]);
-  }
-  const rowsByAffectiveTemplate = new Map<string, string[]>();
-  for (const row of affRows ?? []) {
-    const list = rowsByAffectiveTemplate.get(row.template_id);
-    if (list) list.push(row.id);
-    else rowsByAffectiveTemplate.set(row.template_id, [row.id]);
-  }
+  // Eight queries that only change when a school admin edits their traits, so the
+  // answer is cached per school for a minute.
+  const traitTemplates = await loadTraitTemplates(supabase, school_id);
 
   /** class id -> the trait ids that class must rate, both domains together. */
   const traitsByClass = new Map<string, string[]>();
-  const classPsyMap = new Map(
-    (classPsyLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
-  );
-  const classAffMap = new Map(
-    (classAffLinks ?? []).map((row) => [row.class_id as string, row.template_id as string] as const),
-  );
-  const levelPsyMap = new Map(
-    (levelPsyLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
-  );
-  const levelAffMap = new Map(
-    (levelAffLinks ?? []).map((row) => [row.level_id as string, row.template_id as string] as const),
-  );
+  const { psyTemplateIds, affTemplateIds } = traitTemplates;
+  const { rowsByPsychoTemplate, rowsByAffectiveTemplate } = traitTemplates;
+  const { classPsyMap, classAffMap, levelPsyMap, levelAffMap } = traitTemplates;
 
   for (const cls of classes) {
     const psyId =
