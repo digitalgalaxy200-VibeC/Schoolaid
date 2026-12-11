@@ -51,6 +51,11 @@ type Props = {
   label?: string;
   /** Accessible name for the menu, e.g. "Actions for Jane Doe". */
   ariaLabel?: string;
+  /**
+   * Disable the trigger. Used where the menu drives a long-running task so a
+   * second action cannot be started while the first is still in flight.
+   */
+  disabled?: boolean;
 };
 
 const ITEM_BASE =
@@ -63,7 +68,7 @@ function itemTone(tone: ActionMenuItem["tone"]): string {
   return "text-text-primary hover:bg-bg focus-visible:bg-bg";
 }
 
-export function ActionsMenu({ groups, label = "Actions", ariaLabel }: Props) {
+export function ActionsMenu({ groups, label = "Actions", ariaLabel, disabled = false }: Props) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ top: 0, left: 0 });
 
@@ -99,6 +104,10 @@ export function ActionsMenu({ groups, label = "Actions", ariaLabel }: Props) {
   useLayoutEffect(() => {
     if (open) reposition();
   }, [open, reposition]);
+
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -177,8 +186,11 @@ export function ActionsMenu({ groups, label = "Actions", ariaLabel }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel ?? label}
+        disabled={disabled}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-caption font-semibold text-text-secondary transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        className={`inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-caption font-semibold text-text-secondary transition-colors hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${
+          disabled ? "cursor-not-allowed opacity-60 hover:border-border hover:text-text-secondary" : ""
+        }`}
       >
         {label}
         <ChevronDown
