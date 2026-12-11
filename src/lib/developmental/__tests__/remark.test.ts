@@ -11,10 +11,7 @@ const ratings: RatingOption[] = [
 
 type Spec = { name: string; statements: [text: string, rating?: string][] };
 
-/**
- * Builds a template and the matching `values` map from one readable spec, so a
- * test states the child's assessment once instead of twice.
- */
+/** Builds a template and the matching `values` map from one readable spec. */
 function tmpl(spec: Spec[]): { categories: Category[]; values: Record<string, string> } {
   const values: Record<string, string> = {};
   const categories: Category[] = spec.map((category, categoryIndex) => ({
@@ -31,70 +28,134 @@ function tmpl(spec: Spec[]): { categories: Category[]; values: Record<string, st
   return { categories, values };
 }
 
+const sentences = (text: string) =>
+  text.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** The brief: three sentences at most, and brief with it. */
+function expectBrief(remark: string) {
+  expect(sentences(remark).length).toBeLessThanOrEqual(3);
+  expect(words(remark)).toBeLessThanOrEqual(55);
+}
+
 const fullSpec: Spec[] = [
   {
     name: "Numeracy",
     statements: [
       ["Counts objects correctly", "always"],
-      ["Recognition of numbers", "sometimes"],
+      ["Recognition of numbers", "always"],
       ["Traces numbers", "sometimes"],
-      ["Matches numbers to quantities", "always"],
     ],
   },
   {
     name: "Literacy",
     statements: [
-      ["Recognition of letters", "always"],
-      ["Identifies letter sounds", "sometimes"],
-      ["Traces letters", "always"],
+      ["Recognition of letters", "sometimes"],
+      ["Identifies letter sounds", "never"],
+      ["Traces letters", "sometimes"],
     ],
   },
-  { name: "Communication Skills", statements: [["Communicates with others", "always"]] },
   {
-    name: "Physical Development",
+    name: "Communication Skills",
     statements: [
-      ["Participates in outdoor play", "always"],
-      ["Balances and coordinates movements", "always"],
+      ["Communicates with others", "always"],
+      ["Speaks in full sentences", "always"],
+    ],
+  },
+  {
+    name: "Health & Self-Care",
+    statements: [
+      ["Washes hands properly", "always"],
+      ["Eats independently", "always"],
     ],
   },
 ];
 
-describe("generateDevelopmentalRemark — overall shape", () => {
-  it("summarises how the ratings fell, without inventing a score", () => {
+describe("generateDevelopmentalRemark — the brief", () => {
+  it("stays inside three sentences and about forty-five words", () => {
     const { categories, values } = tmpl(fullSpec);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({
+      categories,
+      ratings,
+      values,
+      childName: "Abiola Adeyemi",
+    });
 
-    expect(remark).toContain("Of the 10 developmental indicators assessed");
-    expect(remark).toContain("demonstrated consistent achievement in 7 areas");
-    expect(remark).toContain("developing further in the remaining 3");
-    expect(remark).not.toMatch(/\bscore|\bgrade|\baverage|\bpercentage|\bexam\b|\bmarks?\b/i);
+    expectBrief(remark);
+    expect(sentences(remark).length).toBeGreaterThanOrEqual(2);
   });
 
-  it("never names a category that is not in the child's template", () => {
+  it("uses the child's first name", () => {
     const { categories, values } = tmpl(fullSpec);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
-    expect(remark).not.toContain("Health & Self-Care");
-    expect(remark).not.toContain("Creative Arts");
+    const remark = generateDevelopmentalRemark({
+      categories,
+      ratings,
+      values,
+      childName: "Abiola Adeyemi",
+    });
+    expect(remark.startsWith("Abiola ")).toBe(true);
   });
 
-  it("keeps a different template's categories out of its own comment", () => {
-    const { categories, values } = tmpl([
-      {
-        name: "Health & Self-Care",
-        statements: [
-          ["Washes hands properly", "always"],
-          ["Eats independently", "always"],
-        ],
-      },
-    ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
-    expect(remark).toContain("Health & Self-Care");
-    expect(remark).not.toContain("Numeracy");
-    expect(remark).not.toContain("Literacy");
+  it("says 'the child' when no name is given", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({ categories, ratings, values });
+    expect(remark.startsWith("The child ")).toBe(true);
+  });
+
+  it("names strengths by category, not by indicator", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({
+      categories,
+      ratings,
+      values,
+      childName: "Abiola",
+    });
+    expect(remark).toContain("with particular strengths in");
+    expect(remark).toMatch(/Numeracy|Communication Skills|Health & Self-Care/);
+    // Never the indicator wording.
+    expect(remark).not.toContain("Counts objects correctly");
+    expect(remark).not.toContain("Communicates with others");
+  });
+
+  it("names an area to encourage by category, and says what it is for", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({
+      categories,
+      ratings,
+      values,
+      childName: "Abiola",
+    });
+    expect(remark).toContain("Continued encouragement in Literacy");
+    expect(remark).toContain("will help strengthen these skills");
+  });
+
+  it("ends on an encouraging note", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({ categories, ratings, values });
+    expect(remark).toMatch(/Keep up the good (work|effort)!$/);
+  });
+
+  it("never prints counts, percentages, grades or attendance", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({
+      categories,
+      ratings,
+      values,
+      attendance: { daysOpened: 102, daysPresent: 98 },
+    });
+
+    expect(remark).not.toMatch(/\b\d+\b/);
+    expect(remark).not.toMatch(/indicator|rated|score|grade|average|percent|present/i);
+  });
+
+  it("does not repeat the teacher's comment — it is never given it", () => {
+    const { categories, values } = tmpl(fullSpec);
+    const remark = generateDevelopmentalRemark({ categories, ratings, values });
+    expect(remark).not.toContain("A cheerful learner");
   });
 });
 
-describe("generateDevelopmentalRemark — scenario coverage", () => {
+describe("generateDevelopmentalRemark — scenarios", () => {
   it("acknowledges a child rated Always throughout", () => {
     const { categories, values } = tmpl([
       {
@@ -106,11 +167,11 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
       },
       { name: "Literacy", statements: [["Recognition of letters", "always"]] },
     ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
 
-    expect(remark).toContain("consistent achievement across all 3 developmental indicators");
-    expect(remark).toContain("Particular strengths were observed in");
-    expect(remark).toContain("Keep up the good progress!");
+    expect(remark).toContain("excellent developmental progress");
+    expectBrief(remark);
+    expect(remark).not.toContain("Continued encouragement");
   });
 
   it("encourages a child rated Sometimes throughout, without labelling them", () => {
@@ -124,30 +185,12 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
       },
       { name: "Literacy", statements: [["Recognition of letters", "sometimes"]] },
     ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
 
-    expect(remark).toContain("still developing across all 3 developmental indicators");
-    expect(remark).toContain("The following will benefit from continued encouragement and practice:");
+    expect(remark).toContain("is developing steadily at their own pace");
+    expect(remark).toContain("Continued encouragement in");
+    expectBrief(remark);
     expect(remark).not.toMatch(/lazy|dull|weak|unintelligent|failing|poor/i);
-  });
-
-  it("names indicators for support when a mix is recorded", () => {
-    const { categories, values } = tmpl([
-      {
-        name: "Numeracy",
-        statements: [
-          ["Counts objects correctly", "never"],
-          ["Recognition of numbers", "sometimes"],
-          ["Traces numbers", "sometimes"],
-        ],
-      },
-      { name: "Literacy", statements: [["Recognition of letters", "always"]] },
-    ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
-
-    expect(remark.toLowerCase()).toContain("counts objects correctly");
-    expect(remark).toContain("benefit from continued encouragement");
-    expect(remark).toContain("Literacy");
   });
 
   it("does not treat Not Observed as a weakness", () => {
@@ -160,13 +203,17 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
           ["Traces numbers", "always"],
         ],
       },
+      { name: "Literacy", statements: [["Recognition of letters", "always"]] },
     ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
 
-    expect(remark).toContain("A further 2 indicators were not observed this term");
-    expect(remark).toContain("not counted either way");
-    expect(remark).not.toContain("will benefit from continued encouragement");
-    expect(remark).not.toMatch(/\bnever\b/i);
+    // Numeracy's only observed indicator was achieved, so it is a strength rather
+    // than a gap. What must never happen is the unobserved ones being counted
+    // against the child.
+    expect(remark).toContain("strengths in Numeracy");
+    expect(remark).not.toContain("encouragement in Numeracy");
+    expect(remark).not.toMatch(/never/i);
+    expectBrief(remark);
   });
 
   it("says plainly when nothing at all could be observed", () => {
@@ -179,11 +226,12 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
         ],
       },
     ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
 
-    expect(remark).toContain("not yet enough recorded observation");
-    expect(remark).toContain("Continued observation will give a fuller picture next term.");
+    expect(remark).toContain("limited observation this term");
+    expect(remark).toContain("Continued observation");
     expect(remark).not.toMatch(/lazy|weak|failing|poor/i);
+    expectBrief(remark);
   });
 
   it("separates a communication strength from developing numeracy", () => {
@@ -193,7 +241,6 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
         statements: [
           ["Counts objects correctly", "sometimes"],
           ["Recognition of numbers", "sometimes"],
-          ["Traces numbers", "sometimes"],
         ],
       },
       {
@@ -204,130 +251,43 @@ describe("generateDevelopmentalRemark — scenario coverage", () => {
         ],
       },
     ]);
-    const remark = generateDevelopmentalRemark({ categories, ratings, values, attendance: null });
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
 
-    expect(remark).toContain("Particular strengths were observed in Communication Skills.");
-    expect(remark.toLowerCase()).toContain("counts objects correctly");
-    expect(remark).not.toContain("Particular strengths were observed in Numeracy");
+    expect(remark).toContain("strengths in Communication Skills");
+    expect(remark).toContain("encouragement in Numeracy");
+  });
+
+  it("never names a category that is not in the child's template", () => {
+    const { categories, values } = tmpl([
+      { name: "Health & Self-Care", statements: [["Washes hands properly", "always"]] },
+    ]);
+    const remark = generateDevelopmentalRemark({ categories, ratings, values, childName: "Ada" });
+
+    expect(remark).toContain("Health & Self-Care");
+    expect(remark).not.toContain("Numeracy");
+    expect(remark).not.toContain("Literacy");
+  });
+
+  it("handles a different class with a different template", () => {
+    const a = tmpl([{ name: "Creativity", statements: [["Paints freely", "always"]] }]);
+    const b = tmpl([{ name: "Physical Development", statements: [["Runs and climbs", "sometimes"]] }]);
+
+    const remarkA = generateDevelopmentalRemark({ ...a, ratings, childName: "Ada" });
+    const remarkB = generateDevelopmentalRemark({ ...b, ratings, childName: "Ada" });
+
+    expect(remarkA).toContain("Creativity");
+    expect(remarkA).not.toContain("Physical Development");
+    expect(remarkB).toContain("Physical Development");
+    expect(remarkB).not.toContain("Creativity");
   });
 });
 
-describe("generateDevelopmentalRemark — progress over time", () => {
-  const nowSpec: Spec[] = [
-    {
-      name: "Numeracy",
-      statements: [
-        ["Counts objects correctly", "always"],
-        ["Recognition of numbers", "sometimes"],
-      ],
-    },
-    { name: "Literacy", statements: [["Recognition of letters", "always"]] },
-  ];
-
-  it("compares with the previous assessment when one exists", () => {
-    const now = tmpl(nowSpec);
-    const before = tmpl([
-      {
-        name: "Numeracy",
-        statements: [
-          ["Counts objects correctly", "sometimes"],
-          ["Recognition of numbers", "sometimes"],
-        ],
-      },
-      { name: "Literacy", statements: [["Recognition of letters", "sometimes"]] },
-    ]);
-
-    const remark = generateDevelopmentalRemark({
-      categories: now.categories,
-      ratings,
-      values: now.values,
-      attendance: null,
-      previous: { categories: before.categories, ratings, values: before.values, attendance: null },
-    });
-
-    expect(remark).toContain("Since the last assessment");
-    expect(remark).toContain("2 indicators have improved");
-    expect(remark).toContain("one has stayed consistent");
-  });
-
-  it("claims no progress when there is no previous assessment", () => {
-    const now = tmpl(nowSpec);
-    const remark = generateDevelopmentalRemark({
-      categories: now.categories,
-      ratings,
-      values: now.values,
-      attendance: null,
-    });
-    expect(remark).not.toMatch(/since the last assessment|improved|previous/i);
-  });
-
-  it("says development has been steady when nothing moved", () => {
-    const now = tmpl(nowSpec);
-    const remark = generateDevelopmentalRemark({
-      categories: now.categories,
-      ratings,
-      values: now.values,
-      attendance: null,
-      previous: { categories: now.categories, ratings, values: now.values, attendance: null },
-    });
-    expect(remark).toContain("remained steady across the 3 indicators");
-  });
-
-  it("ignores indicators that are not on both assessments", () => {
-    const now = tmpl(nowSpec);
-    const before = tmpl([
-      { name: "Numeracy", statements: [["Counts objects correctly", "sometimes"]] },
-    ]);
-    const remark = generateDevelopmentalRemark({
-      categories: now.categories,
-      ratings,
-      values: now.values,
-      attendance: null,
-      previous: { categories: before.categories, ratings, values: before.values, attendance: null },
-    });
-    expect(remark).toContain("one indicator has improved");
-  });
-});
-
-describe("generateDevelopmentalRemark — attendance and fallbacks", () => {
-  it("uses the child's name when one is given", () => {
-    const { categories, values } = tmpl([
-      { name: "Numeracy", statements: [["Counts objects correctly", "always"]] },
-    ]);
-    const remark = generateDevelopmentalRemark({
-      categories,
-      ratings,
-      values,
-      attendance: { daysOpened: 102, daysPresent: 98 },
-      childName: "Adepoju Mikel",
-    });
-    expect(remark).toContain("Adepoju was present for 98 of 102 school days.");
-    expect(remark).toContain("Adepoju demonstrated consistent achievement");
-  });
-
-  it("includes attendance when it is recorded", () => {
-    const { categories, values } = tmpl([
-      { name: "Numeracy", statements: [["Counts objects correctly", "always"]] },
-    ]);
-    const remark = generateDevelopmentalRemark({
-      categories,
-      ratings,
-      values,
-      attendance: { daysOpened: 60, daysPresent: 55 },
-    });
-    expect(remark).toContain("present for 55 of 60 school days");
-  });
-
-  it("says so when nothing is rated, and still reports attendance", () => {
+describe("generateDevelopmentalRemark — fallbacks", () => {
+  it("says so when nothing is rated", () => {
     const { categories } = tmpl(fullSpec);
-    const remark = generateDevelopmentalRemark({
-      categories,
-      ratings,
-      values: {},
-      attendance: { daysOpened: 60, daysPresent: 60 },
-    });
-    expect(remark).toContain("No developmental indicators have been rated yet");
-    expect(remark).toContain("present for 60 of 60 school days");
+    const remark = generateDevelopmentalRemark({ categories, ratings, values: {} });
+    expect(remark).toContain("limited observation this term");
+    expectBrief(remark);
   });
 
   it("handles a template with only two rating options", () => {
@@ -344,10 +304,10 @@ describe("generateDevelopmentalRemark — attendance and fallbacks", () => {
       categories,
       ratings: ratings.slice(0, 2),
       values,
-      attendance: null,
+      childName: "Ada",
     });
-    expect(remark).toContain("demonstrated consistent achievement in one area");
     expect(remark).not.toContain("Never");
+    expectBrief(remark);
   });
 
   it("ignores a rating that is not on the template", () => {
@@ -357,15 +317,15 @@ describe("generateDevelopmentalRemark — attendance and fallbacks", () => {
     const remark = generateDevelopmentalRemark({
       categories,
       ratings,
-      values: { ...values, "cat-0-s-99": "removed-option" },
-      attendance: null,
+      values: { ...values, "cat-0-s-9": "removed-option" },
+      childName: "Ada",
     });
-    expect(remark).toContain("all 1 developmental indicator assessed");
+    expect(remark).toContain("excellent developmental progress");
   });
 
-  it("ignores inactive categories and statements", () => {
+  it("ignores inactive categories", () => {
     const { categories, values } = tmpl([
-      { name: "Numeracy", statements: [["Counts objects correctly", "always"]] },
+      { name: "Numeracy", statements: [["Counts objects correctly", "sometimes"]] },
       { name: "Literacy", statements: [["Recognition of letters", "always"]] },
     ]);
     const withInactive = categories.map((c) =>
@@ -375,7 +335,7 @@ describe("generateDevelopmentalRemark — attendance and fallbacks", () => {
       categories: withInactive,
       ratings,
       values,
-      attendance: null,
+      childName: "Ada",
     });
     expect(remark).not.toContain("Numeracy");
     expect(remark).toContain("Literacy");

@@ -9,9 +9,13 @@
  * that mean nothing to the parent of a four-year-old.
  *
  * So the two use different facts and different instructions. This module only
- * ever supplies categories, indicators, the four rating labels, attendance and
- * (when it exists) the previous assessment. `ai-remark.test.ts` asserts that no
- * mark-shaped vocabulary can appear in the request.
+ * ever supplies categories, indicators and the four rating labels.
+ *
+ * THE COMMENT IS DELIBERATELY SHORT
+ * ---------------------------------
+ * Three sentences, 30–45 words. A principal's comment sits on a page that already
+ * prints every indicator and its tick; repeating any of that turns an observation
+ * into a report. No counts, no indicator lists, no attendance figures.
  *
  * FAILURE IS NOT AN ERROR
  * -----------------------
@@ -29,26 +33,30 @@ export const DEVELOPMENTAL_REMARK_FEATURE = "developmental_principal_remark";
 
 /**
  * The instruction. Every numbered rule exists because the obvious prompt gets it
- * wrong: models reach for "scored", "average", "grade" and "struggling" by
- * default, and they treat a blank observation as a weakness.
+ * wrong: models reach for counts and indicator lists by default, and they treat a
+ * blank observation as a weakness.
  */
 export const DEVELOPMENTAL_REMARK_SYSTEM_PROMPT = [
   "You write the Principal's Comment on an Early Years developmental report card.",
   "This is NOT an academic report card. The child has no subjects, marks, scores, grades, averages or percentages, and none may be mentioned or implied.",
   "",
-  "You will be given the categories and indicators that belong to this child's own assessment template, the rating recorded against each, the rating totals, the attendance register, and sometimes the previous assessment.",
+  "You will be given the categories and indicators that belong to this child's own assessment template and the rating recorded against each. Some indicators may be marked 'not rated'.",
   "",
   "Rules:",
-  "1. Use only the facts supplied. Never invent a category, an indicator, a skill, an event or a comparison that is not in the data.",
-  "2. Summarise the overall developmental picture first: how many indicators were assessed and how the ratings fell.",
-  "3. Name one or two developmental strengths, and only ones the ratings support.",
-  "4. Where an indicator is rated as developing or never achieved, encourage further practice. Never embarrass, label or criticise the child. Words such as lazy, dull, weak, poor, failing or unintelligent are forbidden.",
-  "5. 'Not Observed' is not 'Never'. It means there was no opportunity to observe the child. Never present it as a weakness, a failure or a missing skill; if a large number were not observed, say plainly that there is not yet enough observation for a complete picture.",
-  "6. Mention attendance only when figures are supplied, and never claim it caused a developmental outcome.",
-  "7. Only describe progress over time when a previous assessment is supplied. Never invent improvement.",
-  "8. Do not repeat the teacher's comment, and do not list every indicator.",
-  "9. Write 2 to 4 sentences of plain, warm, professional prose in the voice of a school leader, and end on an encouraging note.",
+  "1. Use only the facts supplied. Never invent a category, an indicator, a skill or an event.",
+  "2. Write THREE sentences at most, and keep the whole comment between 30 and 45 words. Shorter is better than longer.",
+  "3. Sentence one: how the child is progressing overall, and one or two developmental strengths named by CATEGORY (for example 'Numeracy and Social Skills').",
+  "4. Sentence two, only when the data supports it: one area that would benefit from continued encouragement, named by CATEGORY.",
+  "5. Sentence three: a short, warm, positive closing.",
+  "6. Do not list indicators, do not say how many were rated, do not quote rating counts, and do not mention attendance.",
+  "7. 'Not Observed' means there was no opportunity to observe the child. Never present it as a weakness, and never describe it as 'Never'.",
+  "8. Never embarrass, label or criticise the child. Words such as lazy, dull, weak, poor, failing or unintelligent are forbidden.",
+  "9. Do not repeat the teacher's comment.",
   "10. Reply with the comment only: no heading, no quotation marks, no explanation, no bullet points.",
+  "",
+  "A comment in the right shape reads like this:",
+  "\"Abiola is making good developmental progress, with particular strengths in Numeracy and Social Skills. Continued encouragement in Literacy and Self-Care will help strengthen these skills. Keep up the good work!\"",
+  "That is one example of the shape only. Write from the assessment data you are given, never from that sentence.",
 ].join("\n");
 
 /** "Ada" / "the child" — the same subject form the deterministic generator uses. */
@@ -58,11 +66,10 @@ function childSubject(input: DevelopmentalRemarkInput): string {
 }
 
 /**
- * The facts, laid out for the model.
+ * The evidence, laid out for the model.
  *
- * Deliberately exhaustive per indicator: rule 1 only holds if the model can see
- * the child's actual template. Exporting it keeps the prompt testable without a
- * network call.
+ * Deliberately per indicator: rule 1 only holds if the model can see the child's
+ * actual template. No totals are included, so there is nothing to quote.
  */
 export function buildDevelopmentalRemarkFacts(input: DevelopmentalRemarkInput): string {
   const options = input.ratings
@@ -74,91 +81,25 @@ export function buildDevelopmentalRemarkFacts(input: DevelopmentalRemarkInput): 
     if (option.id) labelById.set(option.id, option.label);
   });
 
-  const counts = new Map<string, number>();
-  for (const option of options) counts.set(option.label, 0);
-
   const lines: string[] = [];
-  let assessed = 0;
-
   for (const category of input.categories) {
     if (category.is_active === false) continue;
     const statements = category.statements.filter((statement) => statement.is_active !== false);
     if (statements.length === 0) continue;
 
-    lines.push(`Category: ${category.name}`);
-    for (const statement of statements) {
+    const rated = statements.map((statement) => {
       const chosen = statement.id ? input.values[statement.id] : undefined;
       const label = chosen ? labelById.get(chosen) : undefined;
-      if (!label) {
-        lines.push(`- ${statement.text} — not rated`);
-        continue;
-      }
-      assessed += 1;
-      counts.set(label, (counts.get(label) ?? 0) + 1);
-      lines.push(`- ${statement.text} — ${label}`);
-    }
-  }
-
-  const totals = options
-    .map((option) => `${option.label}: ${counts.get(option.label) ?? 0}`)
-    .join(", ");
-
-  const out: string[] = [
-    `Child: ${childSubject(input)}`,
-    `Developmental indicators assessed: ${assessed}`,
-    `Rating totals — ${totals}`,
-    "",
-    "Indicator detail:",
-    ...lines,
-  ];
-
-  const opened = input.attendance?.daysOpened;
-  const present = input.attendance?.daysPresent;
-  if (opened != null && present != null) {
-    out.push("", `Attendance: present ${present} of ${opened} school days.`);
-  }
-
-  if (input.previous) {
-    const previousOptions = input.previous.ratings
-      .filter((rating) => rating.is_active !== false)
-      .slice()
-      .sort((a, b) => a.display_order - b.display_order);
-    const previousLabelById = new Map<string, string>();
-    previousOptions.forEach((option, index) => {
-      if (option.id) previousLabelById.set(option.id, option.label);
-      void index;
+      return { text: statement.text, label: label ?? null };
     });
 
-    const previousByText = new Map<string, string>();
-    for (const category of input.previous.categories) {
-      if (category.is_active === false) continue;
-      for (const statement of category.statements) {
-        if (statement.is_active === false) continue;
-        const chosen = statement.id ? input.previous.values[statement.id] : undefined;
-        const label = chosen ? previousLabelById.get(chosen) : undefined;
-        if (label) previousByText.set(statement.text.toLowerCase().trim(), label);
-      }
-    }
-
-    const compared: string[] = [];
-    for (const category of input.categories) {
-      if (category.is_active === false) continue;
-      for (const statement of category.statements) {
-        if (statement.is_active === false) continue;
-        const chosen = statement.id ? input.values[statement.id] : undefined;
-        const now = chosen ? labelById.get(chosen) : undefined;
-        const before = previousByText.get(statement.text.toLowerCase().trim());
-        if (!now || !before) continue;
-        compared.push(`- ${statement.text}: previously ${before}, now ${now}`);
-      }
-    }
-
-    if (compared.length > 0) {
-      out.push("", "Previous assessment (same indicators):", ...compared);
+    lines.push(`Category: ${category.name}`);
+    for (const row of rated) {
+      lines.push(`- ${row.text} — ${row.label ?? "not rated"}`);
     }
   }
 
-  return out.join("\n");
+  return [`Child: ${childSubject(input)}`, "", "Indicator detail:", ...lines].join("\n");
 }
 
 export function buildDevelopmentalRemarkMessages(input: DevelopmentalRemarkInput): AiMessage[] {
@@ -166,7 +107,7 @@ export function buildDevelopmentalRemarkMessages(input: DevelopmentalRemarkInput
     { role: "system", content: DEVELOPMENTAL_REMARK_SYSTEM_PROMPT },
     {
       role: "user",
-      content: `${buildDevelopmentalRemarkFacts(input)}\n\nWrite the Principal's Comment.`,
+      content: `${buildDevelopmentalRemarkFacts(input)}\n\nWrite the Principal's Comment: at most three sentences, 30 to 45 words.`,
     },
   ];
 }
@@ -193,6 +134,18 @@ export function tidyRemark(text: string): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
+/** Sentences in a piece of prose, for the length guard. */
+export function countSentences(text: string): number {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((part) => part.trim())
+    .filter(Boolean).length;
+}
+
+export function countWords(text: string): number {
+  return text.split(/\s+/).filter(Boolean).length;
+}
+
 /**
  * Ask the AI for one child's comment, falling back to the deterministic one.
  *
@@ -217,7 +170,7 @@ export async function generateDevelopmentalRemarkWithAi(
       feature: DEVELOPMENTAL_REMARK_FEATURE,
       capability: "text",
       messages: buildDevelopmentalRemarkMessages(args.input),
-      options: { temperature: 0.4, maxOutputTokens: 240, timeoutMs: 25_000 },
+      options: { temperature: 0.4, maxOutputTokens: 180, timeoutMs: 25_000 },
     });
 
     if (outcome.status !== "success") {
@@ -235,10 +188,14 @@ export async function generateDevelopmentalRemarkWithAi(
     }
 
     const text = tidyRemark(outcome.result.text);
-    // A model that answers with a fragment is worse than the deterministic
-    // remark, which is at least complete and true.
-    if (text.length < 40) {
-      return { text: fallback, source: "generated", aiError: "The AI reply was too short to use." };
+    // The brief is 2–3 sentences and 30–45 words. An answer that ignores it is
+    // worse than the deterministic remark, which is at least the right shape.
+    if (text.length < 40 || countSentences(text) > 4 || countWords(text) > 60) {
+      return {
+        text: fallback,
+        source: "generated",
+        aiError: "The AI reply did not meet the length the comment requires.",
+      };
     }
 
     return { text, source: "ai" };

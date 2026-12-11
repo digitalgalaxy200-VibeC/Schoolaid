@@ -10,6 +10,8 @@ import {
   DEVELOPMENTAL_REMARK_SYSTEM_PROMPT,
   buildDevelopmentalRemarkFacts,
   buildDevelopmentalRemarkMessages,
+  countSentences,
+  countWords,
   generateDevelopmentalRemarkWithAi,
   tidyRemark,
 } from "@/lib/developmental/ai-remark";
@@ -48,8 +50,7 @@ const baseInput: DevelopmentalRemarkInput = {
   categories,
   ratings,
   values: { n1: "sometimes", n2: "not-observed", s1: "always" },
-  attendance: { daysOpened: 102, daysPresent: 98 },
-  childName: "Adepoju Mikel",
+  childName: "Abiola Adeyemi",
 };
 
 describe("developmental remark prompt — separation from academic", () => {
@@ -61,26 +62,41 @@ describe("developmental remark prompt — separation from academic", () => {
   });
 
   it("states that Not Observed is not Never", () => {
-    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("'Not Observed' is not 'Never'");
-    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain(
-      "Never present it as a weakness, a failure or a missing skill",
-    );
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("'Not Observed' means there was no opportunity to observe");
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("never describe it as 'Never'");
   });
 
-  it("forbids inventing progress and forbids shaming language", () => {
-    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain(
-      "Only describe progress over time when a previous assessment is supplied",
-    );
+  it("forbids shaming language", () => {
     expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toMatch(/lazy, dull, weak, poor, failing/);
-  });
-
-  it("sends no academic figures in the facts", () => {
-    const facts = buildDevelopmentalRemarkFacts(baseInput);
-    expect(facts).not.toMatch(/\bscore|\bgrade|\baverage|\bpercentage|\bexam\b/i);
   });
 });
 
-describe("developmental remark prompt — uses the child's own template", () => {
+describe("developmental remark prompt — the brief", () => {
+  it("demands at most three sentences and 30–45 words", () => {
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("THREE sentences at most");
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("between 30 and 45 words");
+  });
+
+  it("forbids counts, indicator lists and attendance", () => {
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain(
+      "Do not list indicators, do not say how many were rated, do not quote rating counts, and do not mention attendance",
+    );
+  });
+
+  it("names strengths and gaps by category", () => {
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("one or two developmental strengths named by CATEGORY");
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain(
+      "one area that would benefit from continued encouragement, named by CATEGORY",
+    );
+  });
+
+  it("carries a shape example without inviting a copy", () => {
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("Abiola is making good developmental progress");
+    expect(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT).toContain("never from that sentence");
+  });
+});
+
+describe("developmental remark facts", () => {
   it("lists the actual categories and indicators", () => {
     const facts = buildDevelopmentalRemarkFacts(baseInput);
     expect(facts).toContain("Category: Numeracy");
@@ -90,33 +106,18 @@ describe("developmental remark prompt — uses the child's own template", () => 
     expect(facts).toContain("- Communicates with others — Always");
   });
 
-  it("reports rating totals for every option on the template", () => {
-    const facts = buildDevelopmentalRemarkFacts(baseInput);
-    expect(facts).toContain("Rating totals — Always: 1, Sometimes: 1, Never: 0, Not Observed: 1");
-    expect(facts).toContain("Developmental indicators assessed: 3");
-  });
-
-  it("marks unrated indicators without counting them", () => {
-    const facts = buildDevelopmentalRemarkFacts({
-      ...baseInput,
-      values: { s1: "always" },
-    });
+  it("marks unrated indicators plainly", () => {
+    const facts = buildDevelopmentalRemarkFacts({ ...baseInput, values: { s1: "always" } });
     expect(facts).toContain("- Counts objects correctly — not rated");
-    expect(facts).toContain("Developmental indicators assessed: 1");
   });
 
-  it("carries attendance through", () => {
-    expect(buildDevelopmentalRemarkFacts(baseInput)).toContain(
-      "Attendance: present 98 of 102 school days.",
-    );
+  it("sends no totals, attendance or academic figures", () => {
+    const facts = buildDevelopmentalRemarkFacts(baseInput);
+    expect(facts).not.toMatch(/Rating totals|Attendance|\bscore|\bgrade|\baverage|\bpercentage/i);
+    expect(facts).not.toMatch(/\b\d+\b/);
   });
 
-  it("omits attendance when it is missing", () => {
-    const facts = buildDevelopmentalRemarkFacts({ ...baseInput, attendance: null });
-    expect(facts).not.toContain("Attendance:");
-  });
-
-  it("produces different facts for a class with a different template", () => {
+  it("produces different facts for a different template", () => {
     const other: Category[] = [
       {
         id: "x1",
@@ -134,30 +135,7 @@ describe("developmental remark prompt — uses the child's own template", () => 
       values: { h1: "always" },
     });
     expect(facts).toContain("Health & Self-Care");
-    expect(facts).toContain("Washes hands properly");
     expect(facts).not.toContain("Numeracy");
-    expect(facts).not.toContain("Communication Skills");
-  });
-});
-
-describe("developmental remark prompt — previous assessment", () => {
-  it("is silent about progress when there is no previous assessment", () => {
-    const facts = buildDevelopmentalRemarkFacts(baseInput);
-    expect(facts).not.toContain("Previous assessment");
-    expect(facts).not.toMatch(/previously/i);
-  });
-
-  it("compares matching indicators when a previous assessment exists", () => {
-    const previous: DevelopmentalRemarkInput = {
-      categories,
-      ratings,
-      values: { n1: "never", n2: "not-observed", s1: "always" },
-      attendance: null,
-    };
-    const facts = buildDevelopmentalRemarkFacts({ ...baseInput, previous });
-    expect(facts).toContain("Previous assessment (same indicators):");
-    expect(facts).toContain("- Counts objects correctly: previously Never, now Sometimes");
-    expect(facts).toContain("- Communicates with others: previously Always, now Always");
   });
 });
 
@@ -168,7 +146,7 @@ describe("buildDevelopmentalRemarkMessages", () => {
     expect(messages[0].role).toBe("system");
     expect(messages[0].content).toBe(DEVELOPMENTAL_REMARK_SYSTEM_PROMPT);
     expect(messages[1].role).toBe("user");
-    expect(String(messages[1].content)).toContain("Write the Principal's Comment");
+    expect(String(messages[1].content)).toContain("at most three sentences");
   });
 });
 
@@ -183,10 +161,29 @@ describe("tidyRemark", () => {
   });
 });
 
-describe("generateDevelopmentalRemarkWithAi — fallback", () => {
+describe("countSentences / countWords", () => {
+  it("counts like a reader would", () => {
+    const text =
+      "Abiola is making good developmental progress, with particular strengths in Numeracy. Continued encouragement in Literacy will help. Keep up the good work!";
+    expect(countSentences(text)).toBe(3);
+    expect(countWords(text)).toBeGreaterThan(20);
+  });
+});
+
+describe("generateDevelopmentalRemarkWithAi", () => {
   beforeEach(() => {
     vi.mocked(runAiCall).mockReset();
   });
+
+  const aiSays = (text: string) =>
+    vi.mocked(runAiCall).mockResolvedValue({
+      status: "success",
+      provider: "deepseek",
+      model: "deepseek-chat",
+      creditsCharged: 0,
+      attempts: [],
+      result: { kind: "chat", text, model: "deepseek-chat", provider: "deepseek" },
+    });
 
   it("returns the deterministic remark when AI is switched off", async () => {
     vi.mocked(runAiCall).mockResolvedValue({
@@ -201,23 +198,13 @@ describe("generateDevelopmentalRemarkWithAi — fallback", () => {
 
     expect(result.source).toBe("generated");
     expect(result.aiError).toContain("not enabled");
-    expect(result.text).toContain("Of the 2 developmental indicators assessed");
+    expect(result.text.startsWith("Abiola ")).toBe(true);
   });
 
-  it("uses the AI text when the model answers properly", async () => {
-    vi.mocked(runAiCall).mockResolvedValue({
-      status: "success",
-      provider: "deepseek",
-      model: "deepseek-chat",
-      creditsCharged: 0,
-      attempts: [],
-      result: {
-        kind: "chat",
-        text: '"Adepoju communicates confidently and is making steady progress with counting."',
-        model: "deepseek-chat",
-        provider: "deepseek",
-      },
-    });
+  it("uses the AI text when the model keeps to the brief", async () => {
+    aiSays(
+      "Abiola is making good developmental progress, with particular strengths in Communication Skills. Continued encouragement in Numeracy will help. Keep up the good work!",
+    );
 
     const result = await generateDevelopmentalRemarkWithAi({} as never, {
       schoolId: "school-1",
@@ -225,20 +212,14 @@ describe("generateDevelopmentalRemarkWithAi — fallback", () => {
     });
 
     expect(result.source).toBe("ai");
-    expect(result.text).toBe(
-      "Adepoju communicates confidently and is making steady progress with counting.",
-    );
+    expect(countSentences(result.text)).toBeLessThanOrEqual(3);
   });
 
-  it("falls back when the model returns a fragment", async () => {
-    vi.mocked(runAiCall).mockResolvedValue({
-      status: "success",
-      provider: "deepseek",
-      model: "deepseek-chat",
-      creditsCharged: 0,
-      attempts: [],
-      result: { kind: "chat", text: "Good.", model: "deepseek-chat", provider: "deepseek" },
-    });
+  it("falls back when the model rambles past the brief", async () => {
+    aiSays(
+      "Abiola is making good progress. Of the many indicators assessed, several were always and some were sometimes, and not observed appeared too. " +
+        "Particular strengths were seen in Communication Skills. Numeracy needs work. Attendance was strong. Traces numbers should be practised at home. Keep up the good work!",
+    );
 
     const result = await generateDevelopmentalRemarkWithAi({} as never, {
       schoolId: "school-1",
@@ -246,7 +227,18 @@ describe("generateDevelopmentalRemarkWithAi — fallback", () => {
     });
 
     expect(result.source).toBe("generated");
-    expect(result.text).toContain("Of the 2 developmental indicators assessed");
+    expect(result.aiError).toContain("length");
+  });
+
+  it("falls back when the model returns a fragment", async () => {
+    aiSays("Good.");
+
+    const result = await generateDevelopmentalRemarkWithAi({} as never, {
+      schoolId: "school-1",
+      input: baseInput,
+    });
+
+    expect(result.source).toBe("generated");
   });
 
   it("never throws when the gateway itself blows up", async () => {
