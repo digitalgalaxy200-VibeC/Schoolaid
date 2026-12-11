@@ -220,8 +220,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ cla
     .from("report_card_submissions").select("status").eq("school_id", school_id).eq("class_id", classId).eq("term_id", term_id).maybeSingle();
   if (action === "approve" && !["pending_approval", "approved"].includes(submission?.status || ""))
     return NextResponse.json({ error: "Only classes pending approval can be approved" }, { status: 409 });
-  if (action === "return" && submission?.status !== "pending_approval")
-    return NextResponse.json({ error: "Only classes pending approval can be returned" }, { status: 409 });
+  if (action === "return" && !["pending_approval", "approved"].includes(submission?.status || ""))
+    return NextResponse.json(
+      {
+        error:
+          submission?.status === "published"
+            ? "This class is published. Retract it first, then return it to the teacher."
+            : "Only a submitted or approved class can be returned",
+      },
+      { status: 409 },
+    );
   if (action === "publish" && submission?.status !== "approved")
     return NextResponse.json({ error: "Only approved classes can be published" }, { status: 409 });
   if (action === "retract" && submission?.status !== "published")

@@ -350,25 +350,27 @@ export function DevelopmentalReviewDetail({
 
       <div className="flex flex-wrap gap-2">
         {isPending && (
-          <>
-            <Button
-              onClick={async () => {
-                setBusy(true);
-                await callReview("approve", "");
-                setBusy(false);
-              }}
-              loading={busy}
-            >
-              Approve &amp; publish
-            </Button>
-            <Button variant="ghost" className="text-error" onClick={() => setReasonMode("return")}>
-              Return
-            </Button>
-          </>
+          <Button
+            onClick={async () => {
+              setBusy(true);
+              await callReview("approve", "");
+              setBusy(false);
+            }}
+            loading={busy}
+          >
+            Approve &amp; publish
+          </Button>
         )}
         {isApproved && (
           <Button onClick={() => setConfirmPublish(true)} loading={busy}>
             {(submission.publication_version ?? 0) > 0 ? "Publish reissue" : "Publish"}
+          </Button>
+        )}
+        {/* Approval is not a one-way door: the admin can still send the class
+            back until the card is actually issued. */}
+        {(isPending || isApproved) && (
+          <Button variant="ghost" className="text-error" onClick={() => setReasonMode("return")}>
+            Return
           </Button>
         )}
         {isPublished && (
@@ -382,6 +384,13 @@ export function DevelopmentalReviewDetail({
           </>
         )}
       </div>
+
+      {isPublished && (
+        <p className="text-caption text-text-muted -mt-1">
+          A published card is closed to the teacher. To correct a mistake, retract it — that
+          reopens the class for editing — then approve it again when it is ready.
+        </p>
+      )}
 
       <Card variant="default" className="p-0 overflow-hidden">
         <table className="w-full text-small">

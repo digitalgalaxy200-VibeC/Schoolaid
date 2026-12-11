@@ -1348,7 +1348,22 @@ export async function reviewDevelopmentalSubmission(
     .eq("term_id", termId)
     .maybeSingle();
 
-  if (current?.status !== "pending_approval") {
+  const status = (current?.status as string | null) ?? "";
+
+  // Returning is allowed after approval as well: a class the admin has signed
+  // off is still theirs to send back if a mistake turns up before it is issued,
+  // and that must not require a retraction.
+  if (action === "return") {
+    if (!["pending_approval", "approved"].includes(status)) {
+      return {
+        ok: false,
+        error:
+          status === "published"
+            ? "This card is published. Retract it first, then return it to the teacher."
+            : "Only a submitted or approved class can be returned.",
+      };
+    }
+  } else if (status !== "pending_approval") {
     return { ok: false, error: "Only a submitted class can be approved or returned." };
   }
 

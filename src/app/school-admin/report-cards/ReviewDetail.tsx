@@ -551,9 +551,16 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
       <div className="flex flex-wrap gap-3">
         {(isPending || isApproved || isPublished) && (
           <>
-            {isPending && <Button variant="primary" onClick={() => setConfirmApprove(true)} disabled={busy}>Approve & Publish</Button>}
+            {isPending && <Button variant="primary" onClick={() => setConfirmApprove(true)} disabled={busy}>Approve</Button>}
             {isApproved && <Button variant="primary" onClick={() => setConfirmPublish(true)} disabled={busy}>Publish to Students</Button>}
-            {isPending && <Button variant="danger" onClick={() => setShowReturn(true)} disabled={busy}>Return for Correction</Button>}
+            {/* A class the admin has already approved is still theirs to send
+                back: a wrong mark or a missing remark found later should not need
+                a retraction to fix. */}
+            {(isPending || isApproved) && (
+              <Button variant="danger" onClick={() => setShowReturn(true)} disabled={busy}>
+                Return for Correction
+              </Button>
+            )}
           </>
         )}
         {(isApproved || isPublished) && (
@@ -570,6 +577,13 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
         {isRetracted && <Button variant="primary" onClick={() => act("republish")} loading={busy}>Republish</Button>}
         <Button variant="ghost" onClick={onDone} disabled={busy}>Back to Classes</Button>
       </div>
+
+      {isPublished && (
+        <p className="text-caption text-text-muted -mt-1">
+          A published class is closed to the teacher. To correct a mistake, retract it — that
+          reopens the class for editing — then approve it again when it is ready.
+        </p>
+      )}
 
       {/* Dialogs */}
       <ConfirmDialog open={confirmApprove} title="Approve Results"
