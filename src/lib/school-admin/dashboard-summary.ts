@@ -24,7 +24,22 @@ export type ReadinessInput = {
   subjectIds: string[];
   /** Assessment components resolved for this class (class → level → school). */
   componentIds: string[];
+  /** Every psychomotor and affective trait this class is expected to rate. */
+  traitIds: string[];
 };
+
+/** Everything the teachers have recorded, in the shape readiness needs. */
+export type ReadinessEvidence = {
+  scores: ScoreRow[];
+  /** Students with a complete attendance record for the term. */
+  attendanceStudentIds: string[];
+  /** Students with a non-empty teacher remark for the term. */
+  remarkStudentIds: string[];
+  /** Student/trait pairs that have been rated. */
+  traitRatings: { student_id: string; trait_id: string }[];
+};
+
+export type ReadinessProgress = { entered: number; expected: number };
 
 export type ReadinessRow = {
   classId: string;
@@ -33,7 +48,14 @@ export type ReadinessRow = {
   subjectCount: number;
   /** How many components the class is configured with (informational). */
   componentCount: number;
-  /** students × subjects. 0 means the class is not configured. */
+  /** How many traits the class must rate (psychomotor + affective). */
+  traitCount: number;
+  /** The four things a teacher owes, each measured out of the class size. */
+  marks: ReadinessProgress;
+  attendance: ReadinessProgress;
+  traits: ReadinessProgress;
+  remarks: ReadinessProgress;
+  /** All four added together. 0 means the class is not configured. */
   expected: number;
   entered: number;
   /** 0–100, or null when there is nothing to measure yet. */
@@ -41,28 +63,29 @@ export type ReadinessRow = {
 };
 
 /**
- * Marks reported as a share of the students × subjects the class owes.
+ * What the teachers have recorded, as a share of what the term expects.
  *
- * THIS MATCHES THE TEACHER'S SUBMIT GATE. The gate (`report-card/submit`) asks
- * only whether each student has a score row for each class subject — it does not
- * require every assessment component. A dashboard that multiplied by the
- * component count therefore showed a class as 10% while the teacher's screen
- * correctly said it was finished. One definition, used by both.
+ * THIS MATCHES THE TEACHER'S SUBMIT GATE (`report-card/submit`). A class is fully
+ * ready when, for every student, there is at least one mark in every class
+ * subject, an attendance record, every psychomotor and affective trait rated, and
+ * a teacher remark. Counting only marks made the dashboard say 100% for a class
+ * the teacher still could not submit.
  *
- * A student/subject pair counts once no matter how many component rows exist. A
- * row only counts when its subject belongs to the class, so a stray row from
- * another class's setup cannot inflate the number. A class with no students or
- * subjects returns `percent: null`: "not measured" is honest, "0%" would blame
- * the teacher for an unconfigured class.
+ * A mark counts once per student/subject however many components it has, and only
+ * when the subject belongs to the class, so a stray row from another class's
+ * setup cannot inflate the number. A class with no students or no subjects
+ * returns `percent: null`: "not measured" is honest, "0%" would blame the teacher
+ * for an unconfigured class.
  */
 export function computeReadiness(
   classes: ReadinessInput[],
-  scores: ScoreRow[],
+  evidence: ReadinessEvidence,
 ): ReadinessRow[] {
   type ClassLookup = {
     classId: string;
     subjects: Set<string>;
     components: Set<string>;
+    traits: Set<string>;
   };
 
   const byStudent = new Map<string, ClassLookup>();
@@ -71,32 +94,80 @@ export function computeReadiness(
       classId: cls.classId,
       subjects: new Set(cls.subjectIds),
       components: new Set(cls.componentIds),
+      traits: new Set(cls.traitIds),
     };
     for (const studentId of cls.studentIds) byStudent.set(studentId, lookup);
   }
 
-  const enteredByClass = new Map<string, Set<string>>();
-  for (const score of scores) {
+  const marksByClass = new Map<string, Set<string>>();
+  for (const score of evidence.scores) {
     if (!score.subject_id) continue;
     const lookup = byStudent.get(score.student_id);
     if (!lookup) continue;
     if (!lookup.subjects.has(score.subject_id)) continue;
 
-    let entered = enteredByClass.get(lookup.classId);
+    let entered = marksByClass.get(lookup.classId);
     if (!entered) {
       entered = new Set<string>();
-      enteredByClass.set(lookup.classId, entered);
+      marksByClass.set(lookup.classId, entered);
     }
     entered.add(`${score.student_id}:${score.subject_id}`);
   }
+
+  // Traits are rated per student; a student counts only when EVERY trait of the
+  // class is rated, which is what the submit gate asks before it lets a class go.
+  const ratedTraitsByStudent = new Map<string, Set<string>>();
+  for (const row of evidence.traitRatings) {
+    const set = ratedTraitsByStudent.get(row.student_id);
+    if (set) set.add(row.trait_id);
+    else ratedTraitsByStudent.set(row.student_id, new Set([row.trait_id]));
+  }
+
+  const attendanceSet = new Set(evidence.attendanceStudentIds);
+  const remarkSet = new Set(evidence.remarkStudentIds);
 
   return classes
     .map((cls): ReadinessRow => {
       const studentCount = cls.studentIds.length;
       const subjectCount = cls.subjectIds.length;
       const componentCount = cls.componentIds.length;
-      const expected = studentCount * subjectCount;
-      const entered = enteredByClass.get(cls.classId)?.size ?? 0;
+      const traitCount = cls.traitIds.length;
+
+      const marksEntered = marksByClass.get(cls.classId)?.size ?? 0;
+
+      const hasAllTraits = (studentId: string) => {
+        if (traitCount === 0) return true;
+        const rated = ratedTraitsByStudent.get(studentId);
+        return Boolean(rated) && cls.traitIds.every((traitId) => rated!.has(traitId));
+      };
+
+      let attendanceEntered = 0;
+      let remarksEntered = 0;
+      let traitsEntered = 0;
+      for (const studentId of cls.studentIds) {
+        if (attendanceSet.has(studentId)) attendanceEntered += 1;
+        if (remarkSet.has(studentId)) remarksEntered += 1;
+        // A class with no traits configured owes nothing for them, so it must not
+        // earn a credit for them either.
+        if (traitCount > 0 && hasAllTraits(studentId)) traitsEntered += 1;
+      }
+
+      const marks = { entered: marksEntered, expected: studentCount * subjectCount };
+      const attendance = { entered: attendanceEntered, expected: studentCount };
+      const traits = { entered: traitsEntered, expected: traitCount > 0 ? studentCount : 0 };
+      const remarks = { entered: remarksEntered, expected: studentCount };
+
+      // A class with no students or no subjects is not measured at all: a 0%
+      // would blame the teacher for a class the school has not set up yet.
+      const measurable = studentCount > 0 && subjectCount > 0;
+
+      const entered = measurable
+        ? marks.entered + attendance.entered + traits.entered + remarks.entered
+        : 0;
+      const expected = measurable
+        ? marks.expected + attendance.expected + traits.expected + remarks.expected
+        : 0;
+
       const percent =
         expected > 0
           ? Math.min(100, Math.round((entered / expected) * 100))
@@ -108,6 +179,11 @@ export function computeReadiness(
         studentCount,
         subjectCount,
         componentCount,
+        traitCount,
+        marks,
+        attendance,
+        traits,
+        remarks,
         expected,
         entered,
         percent,
