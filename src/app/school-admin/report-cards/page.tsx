@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Card } from "@/components/ui";
+import { CheckCircle2, Send, Undo2 } from "lucide-react";
+import { ActionsMenu, Badge, Button, Card } from "@/components/ui";
 import { ReviewDetail } from "./ReviewDetail";
 import { DevelopmentalReviewDetail } from "./DevelopmentalReviewDetail";
 import { formatDateTime } from "@/lib/dates";
@@ -29,6 +30,13 @@ function eligibleFor(cls: ClassRow, action: BulkAction): boolean {
   return eligibleForBulk(cls, action);
 }
 
+/** Present-tense label shown while a bulk action is running. */
+const BULK_VERB: Record<BulkAction, string> = {
+  approve: "Approving",
+  publish: "Publishing",
+  return: "Returning",
+};
+
 export default function ReportCardReviewPage() {
   const [loading, setLoading] = useState(true);
   const [activeTerm, setActiveTerm] = useState<{ id: string; name: string; session_name: string } | null>(null);
@@ -42,6 +50,8 @@ export default function ReportCardReviewPage() {
   const [bulkMode, setBulkMode] = useState<"return" | null>(null);
   const [bulkReason, setBulkReason] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkAction, setBulkAction] = useState<BulkAction | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
   const [bulkMessage, setBulkMessage] = useState<string | null>(null);
 
   const loadList = useCallback(() => {
@@ -84,43 +94,72 @@ export default function ReportCardReviewPage() {
   );
 
   /**
-   * One request for every selected class. The server reports each class
-   * separately, so a class that is not awaiting approval cannot undo the rest.
+   * Run ONE action over the selected classes, one class at a time.
+   *
+   * Sequential requests, not one big batch, so the bar can count progress by
+   * number ("Approving 3 of 9…") and so a single action is visibly in flight.
+   * The `bulkBusy` guard makes a second action impossible while the first runs —
+   * approve and publish must never race each other.
    */
   const runBulk = async (action: BulkAction) => {
+    if (bulkBusy) return;
     const ids = chosen.filter((c) => eligibleFor(c, action)).map((c) => c.id);
     if (ids.length === 0) return;
     if (action === "return" && !bulkReason.trim()) return;
 
     setBulkBusy(true);
+    setBulkAction(action);
     setBulkMessage(null);
+    setBulkProgress({ done: 0, total: ids.length });
+
+    type Result = { classId: string; className: string | null; ok: boolean; error?: string };
+    const results: Result[] = [];
+
     try {
-      const res = await fetch("/api/school-admin/report-card-review/bulk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          class_ids: ids,
-          action,
-          ...(action === "return" ? { return_reason: bulkReason.trim() } : {}),
-        }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setBulkMessage(body.error || "The action could not be completed.");
-        return;
+      for (let index = 0; index < ids.length; index += 1) {
+        const res = await fetch("/api/school-admin/report-card-review/bulk", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            class_ids: [ids[index]],
+            action,
+            ...(action === "return" ? { return_reason: bulkReason.trim() } : {}),
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        const rows = (body.results ?? []) as Result[];
+
+        if (rows.length > 0) {
+          results.push(...rows);
+        } else {
+          results.push({
+            classId: ids[index],
+            className: null,
+            ok: false,
+            error: body.error || "The action could not be completed.",
+          });
+        }
+
+        setBulkProgress({ done: index + 1, total: ids.length });
       }
 
-      const results = (body.results ?? []) as { className: string | null; ok: boolean; error?: string }[];
       setBulkMessage(summariseBulkResults(action, results));
-
       setChecked(new Set());
       setBulkMode(null);
       setBulkReason("");
       loadList();
     } catch {
-      setBulkMessage("The action could not be completed.");
+      // If some classes already went through, say so rather than implying
+      // nothing happened.
+      setBulkMessage(
+        results.length > 0
+          ? summariseBulkResults(action, results)
+          : "The action could not be completed.",
+      );
     } finally {
       setBulkBusy(false);
+      setBulkAction(null);
+      setBulkProgress(null);
     }
   };
 
@@ -196,63 +235,117 @@ export default function ReportCardReviewPage() {
                 </span>
               </label>
 
-              <Button
-                size="sm"
-                onClick={() => void runBulk("approve")}
-                loading={bulkBusy}
-                disabled={counts.approve === 0}
-              >
-                Approve{counts.approve > 0 ? ` (${counts.approve})` : ""}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void runBulk("publish")}
-                loading={bulkBusy}
-                disabled={counts.publish === 0}
-              >
-                Publish{counts.publish > 0 ? ` (${counts.publish})` : ""}
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => setBulkMode(bulkMode === "return" ? null : "return")}
-                disabled={counts.return === 0}
-              >
-                Return{counts.return > 0 ? ` (${counts.return})` : ""}
-              </Button>
+              {/* One control, one action. Approve and publish cannot run
+                  together because the menu closes on select and the trigger is
+                  disabled while a run is in flight. */}
+              <ActionsMenu
+                label={
+                  bulkBusy && bulkProgress
+                    ? `${BULK_VERB[bulkAction ?? "approve"]} ${bulkProgress.done} of ${bulkProgress.total}…`
+                    : "Bulk actions"
+                }
+                ariaLabel="Bulk actions for the selected classes"
+                disabled={
+                  bulkBusy ||
+                  checked.size === 0 ||
+                  counts.approve + counts.publish + counts.return === 0
+                }
+                groups={[
+                  {
+                    items: [
+                      {
+                        key: "approve",
+                        label: `Approve${counts.approve > 0 ? ` ${counts.approve} ${counts.approve === 1 ? "class" : "classes"}` : ""}`,
+                        icon: <CheckCircle2 size={16} />,
+                        onSelect: () => void runBulk("approve"),
+                        disabled: counts.approve === 0 || bulkBusy,
+                      },
+                      {
+                        key: "publish",
+                        label: `Publish${counts.publish > 0 ? ` ${counts.publish} ${counts.publish === 1 ? "class" : "classes"}` : ""}`,
+                        icon: <Send size={16} />,
+                        onSelect: () => void runBulk("publish"),
+                        disabled: counts.publish === 0 || bulkBusy,
+                      },
+                      {
+                        key: "return",
+                        label: `Return${counts.return > 0 ? ` ${counts.return} ${counts.return === 1 ? "class" : "classes"}` : ""}`,
+                        icon: <Undo2 size={16} />,
+                        tone: "danger" as const,
+                        onSelect: () =>
+                          setBulkMode((mode) => (mode === "return" ? null : "return")),
+                        disabled: counts.return === 0 || bulkBusy,
+                      },
+                    ],
+                  },
+                ]}
+              />
+
               {checked.size > 0 && (
-                <Button size="sm" variant="ghost" onClick={() => { setChecked(new Set()); setBulkMode(null); setBulkReason(""); }}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={bulkBusy}
+                  onClick={() => { setChecked(new Set()); setBulkMode(null); setBulkReason(""); }}
+                >
                   Clear
                 </Button>
               )}
-
-              {bulkMode === "return" && (
-                <div className="w-full mt-2 space-y-2">
-                  <textarea
-                    rows={2}
-                    value={bulkReason}
-                    onChange={(e) => setBulkReason(e.target.value)}
-                    placeholder="Explain what the teachers need to fix — the same reason is sent to every selected class."
-                    className="w-full rounded-sm border border-border bg-surface px-3 py-2 text-small"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => setBulkMode(null)} disabled={bulkBusy}>
-                      Cancel
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => void runBulk("return")}
-                      loading={bulkBusy}
-                      disabled={!bulkReason.trim()}
-                    >
-                      Return {counts.return} {counts.return === 1 ? "class" : "classes"}
-                    </Button>
-                  </div>
-                </div>
-              )}
             </div>
+
+            {/* Numeric progress for the action that is actually running. */}
+            {bulkBusy && bulkProgress && (
+              <div className="mt-3 space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-caption text-text-secondary" aria-live="polite">
+                    {BULK_VERB[bulkAction ?? "approve"]} {bulkProgress.done} of {" "}
+                    {bulkProgress.total} — please wait…
+                  </p>
+                  <p className="text-caption tabular-nums text-text-muted">
+                    {bulkProgress.done}/{bulkProgress.total}
+                  </p>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-bg">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-200"
+                    style={{
+                      width: `${
+                        bulkProgress.total > 0
+                          ? Math.round((bulkProgress.done / bulkProgress.total) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {bulkMode === "return" && (
+              <div className="mt-2 space-y-2">
+                <textarea
+                  rows={2}
+                  value={bulkReason}
+                  onChange={(e) => setBulkReason(e.target.value)}
+                  placeholder="Explain what the teachers need to fix — the same reason is sent to every selected class."
+                  className="w-full rounded-sm border border-border bg-surface px-3 py-2 text-small"
+                  disabled={bulkBusy}
+                />
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="ghost" onClick={() => setBulkMode(null)} disabled={bulkBusy}>
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => void runBulk("return")}
+                    loading={bulkBusy && bulkAction === "return"}
+                    disabled={!bulkReason.trim() || bulkBusy}
+                  >
+                    Return {counts.return} {counts.return === 1 ? "class" : "classes"}
+                  </Button>
+                </div>
+              </div>
+            )}
           </Card>
 
           <div className="grid grid-cols-1 tablet:grid-cols-2 gap-3">

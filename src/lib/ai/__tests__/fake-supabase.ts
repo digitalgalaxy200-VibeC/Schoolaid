@@ -27,6 +27,8 @@ export type QuerySpec = {
   table: string;
   /** Filters in the order they were applied, so a test can assert them. */
   filters: [string, unknown][];
+  /** `neq` filters, kept apart so a test can tell `!=` from `=`. */
+  notFilters: [string, unknown][];
   /** Recorded so a test could assert ordering; the fake does not apply it. */
   orders: [string, unknown][];
   /** Recorded so a test could assert a page size; the fake does not apply it. */
@@ -105,7 +107,7 @@ export function fakeSupabase(options: FakeOptions = {}): FakeSupabase {
     private onConflict: string | null = null;
 
     constructor(table: string) {
-      this.spec = { table, filters: [], orders: [], limit: null, columns: null, single: false, head: false };
+      this.spec = { table, filters: [], notFilters: [], orders: [], limit: null, columns: null, single: false, head: false };
     }
 
     select(columns?: string, options?: { count?: string; head?: boolean }): this {
@@ -140,6 +142,11 @@ export function fakeSupabase(options: FakeOptions = {}): FakeSupabase {
 
     eq(column: string, value: unknown): this {
       this.spec.filters.push([column, value]);
+      return this;
+    }
+
+    neq(column: string, value: unknown): this {
+      this.spec.notFilters.push([column, value]);
       return this;
     }
 

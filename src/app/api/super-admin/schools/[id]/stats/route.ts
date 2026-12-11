@@ -30,17 +30,29 @@ export async function GET(
     schoolId = school.id;
   }
 
-  // Run all count queries in parallel
+  // These tiles describe the school as it is NOW — the roster they are actually
+  // running. Archived students and staff count as nothing: a child who has left
+  // is still on file, but including them inflated the number every head counted.
+  //
+  // "Active" is the same definition the student list uses: the account is on
+  // (`profiles.is_active`) and the enrollment has not ended. `students.is_active`
+  // is the finance-side mirror kept in step by migration 078, so both are checked.
+  // Subjects have their own soft-disable flag; classes have no archive concept
+  // and are counted as they exist.
   const [teachersRes, studentsRes, classesRes, subjectsRes] = await Promise.all(
     [
       supabase
         .from("teachers")
-        .select("id", { count: "exact", head: true })
-        .eq("school_id", schoolId),
+        .select("id, profiles!inner(is_active)", { count: "exact", head: true })
+        .eq("school_id", schoolId)
+        .eq("profiles.is_active", true),
       supabase
         .from("students")
-        .select("id", { count: "exact", head: true })
-        .eq("school_id", schoolId),
+        .select("id, profiles!inner(is_active)", { count: "exact", head: true })
+        .eq("school_id", schoolId)
+        .eq("is_active", true)
+        .eq("profiles.is_active", true)
+        .neq("status", "graduated"),
       supabase
         .from("classes")
         .select("id", { count: "exact", head: true })
@@ -48,7 +60,8 @@ export async function GET(
       supabase
         .from("subjects")
         .select("id", { count: "exact", head: true })
-        .eq("school_id", schoolId),
+        .eq("school_id", schoolId)
+        .eq("is_active", true),
     ],
   );
 
