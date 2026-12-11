@@ -9,9 +9,9 @@
 //   profiles.email  — that is the sign-in identity, changed through its own
 //                     flow with the current password;
 //   profiles.role / profiles.school_id — identity, never form data;
-//   anything verification-shaped — no delivery service is configured, so the
-//                     contact email stays unverified and is never advertised as
-//                     usable for password recovery yet.
+//   anything verification-shaped — the alternative email is stored but not
+//                     verified, and self-service password recovery by email is
+//                     not switched on, so the form must not promise a reset link.
 //
 // The tenant comes from the session, never from the request body.
 // ============================================================
@@ -123,7 +123,7 @@ export async function PUT(request: Request) {
       const contactEmail =
         typeof body.contact_email === "string" ? body.contact_email.trim().toLowerCase() : "";
       if (contactEmail && (contactEmail.length > 254 || !EMAIL_RE.test(contactEmail))) {
-        return bad("Enter a valid contact email address.");
+        return bad("Enter a valid alternative email address.");
       }
       // Stored as a CONTACT address. It is not the sign-in identity and is not
       // marked verified: no delivery service is configured yet.

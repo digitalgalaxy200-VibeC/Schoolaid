@@ -257,8 +257,9 @@ export function ProfileDetailsForm({
             </p>
           ) : showHeading ? (
             <p className="mt-1 text-small text-text-muted">
-              These details are used for school communications. Account recovery is not available
-              yet — this address is not verified, and no reset link is sent to it.
+              These details are used for school communications. Your alternative email is the one we
+              would use to help you recover your account — email recovery is not switched on yet, so
+              keep your sign-in details safe.
             </p>
           ) : null}
         </div>
@@ -328,12 +329,12 @@ export function ProfileDetailsForm({
 
         {contactEmailEditable ? (
           <Input
-            label="Contact email"
+            label="Alternative email"
             type="email"
             value={contactEmail}
             onChange={(e) => setContactEmail(e.target.value)}
             placeholder="you@example.com"
-            hint="Not your sign-in address. Kept for school communications and for account recovery once email delivery is enabled."
+            hint="Used to recover your password and to receive important information. This is not the address you sign in with."
             autoComplete="email"
           />
         ) : null}

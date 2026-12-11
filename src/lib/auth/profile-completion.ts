@@ -93,7 +93,7 @@ export const FIELD_LABELS: Record<ProfileField, string> = {
   full_name: "Full name",
   gender: "Gender",
   phone: "A phone number we can call",
-  contact_email: "Contact email",
+  contact_email: "Alternative email",
   date_of_birth: "Date of birth",
   emergency_contact: "Emergency contact",
   photo: "Photo",
