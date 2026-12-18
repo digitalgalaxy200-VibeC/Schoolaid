@@ -7,12 +7,15 @@ import { ReviewDetail } from "./ReviewDetail";
 import { DevelopmentalReviewDetail } from "./DevelopmentalReviewDetail";
 import { formatDateTime } from "@/lib/dates";
 import { eligibleForBulk, summariseBulkResults, type BulkAction } from "@/lib/report-card-bulk";
+import type { Progress } from "@/lib/report-card-progress";
+import { ProgressMeter } from "./ProgressMeter";
 
 type ClassRow = {
   id: string; name: string; grade: string; formTeacher: string; studentCount: number;
   status: string; submittedAt: string | null; submittedBy: string | null; reviewedAt: string | null;
   format?: "academic" | "developmental";
   returnReason?: string | null;
+  progress?: Progress;
 };
 
 const STATUS_BADGE: Record<string, { variant: "draft" | "warning" | "success" | "info" | "error"; label: string }> = {
@@ -375,7 +378,9 @@ export default function ReportCardReviewPage() {
                       <Badge variant={b.variant}>{b.label}</Badge>
                     </div>
                     <p className="text-caption text-text-muted mt-1">
-                      {c.grade} · {c.studentCount} students · Form Teacher: {c.formTeacher}
+                      {[c.grade, `${c.studentCount} ${c.studentCount === 1 ? "student" : "students"}`, `Form Teacher: ${c.formTeacher}`]
+                        .filter(Boolean)
+                        .join(" · ")}
                       {c.format === "developmental" ? " · Early Years (developmental)" : ""}
                     </p>
                     {c.submittedAt && (
@@ -383,6 +388,11 @@ export default function ReportCardReviewPage() {
                         Submitted by {c.submittedBy || "the class teacher"} on {formatDateTime(c.submittedAt)}
                       </p>
                     )}
+                    <ProgressMeter
+                      className="mt-2"
+                      progress={c.progress}
+                      unit={c.format === "developmental" ? "indicators" : "scores"}
+                    />
                     {c.returnReason && (
                       <p className="text-caption text-warning mt-1">Returned: {c.returnReason}</p>
                     )}

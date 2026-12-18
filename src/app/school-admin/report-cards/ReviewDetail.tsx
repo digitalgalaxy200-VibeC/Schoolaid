@@ -8,6 +8,8 @@ import { ReportCardData } from "@/lib/types/report-card";
 import { formatDateTime } from "@/lib/dates";
 import { bandForScore } from "@/lib/grading";
 import { reportFileName } from "@/lib/report-filename";
+import { displayStatus, type Progress } from "@/lib/report-card-progress";
+import { ProgressMeter } from "./ProgressMeter";
 
 type Student = { id: string; admission_no: string; name: string; photo_url: string | null; gender?: string | null };
 type Subject = { id: string; name: string };
@@ -25,6 +27,8 @@ interface Detail {
   psychomotorTraits: Trait[];
   affectiveTraits: Trait[];
   scores: ScoreRow[];
+  /** Same calculation as the class list, done on the server. */
+  progress?: Progress;
   attendance: { student_id: string; days_school_opened: number; days_present: number; days_absent: number }[];
   psychomotorScores: { student_id: string; trait_id: string; score: string }[];
   affectiveScores: { student_id: string; trait_id: string; score: string }[];
@@ -99,7 +103,9 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
   const isApproved = submission.status === "approved";
   const isPublished = submission.status === "published";
   const isRetracted = submission.status === "retracted";
-  const badge = statusBadge(submission.status || "not_started");
+  const badge = statusBadge(
+    detail.progress ? displayStatus(submission.status, detail.progress) : submission.status || "not_started",
+  );
 
   const containerRef = useRef<HTMLDivElement>(null);
   const [downloading, setDownloading] = useState(false);
@@ -449,6 +455,7 @@ export function ReviewDetail({ detail, onDone }: { detail: Detail; onDone: () =>
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
+      <ProgressMeter progress={detail.progress} unit="scores" className="max-w-md" />
 
       {submission.status === "returned" && submission.return_reason && (
         <div className="bg-error-bg border border-error rounded-sm px-4 py-2"><p className="text-small text-error font-medium">Returned for correction: {submission.return_reason}</p></div>
