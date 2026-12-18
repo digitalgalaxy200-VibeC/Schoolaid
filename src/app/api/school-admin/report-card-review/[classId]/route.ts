@@ -6,6 +6,8 @@ import { buildSnapshotPatch } from "@/lib/report-card-snapshot";
 import { resolveDevelopmentalTemplateForClass, resolveTermDates } from "@/lib/developmental/service";
 import { visibleCategories } from "@/lib/developmental/types";
 import { bandForScore } from "@/lib/grading";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+import { academicProgress, developmentalProgress } from "@/lib/report-card-progress";
 
 export async function GET(request: Request, { params }: { params: Promise<{ classId: string }> }) {
   const { authorized, school_id } = await verifySchoolAdmin();
@@ -114,6 +116,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
         ratings: developmental.template.ratings.filter((r) => r.is_active !== false),
       },
       ratings: ratingsRes.data || [],
+      progress: developmentalProgress({
+        studentIds,
+        statementIds: devStatementIds,
+        ratings: (ratingsRes.data || []) as { student_id: string; statement_id: string; rating_option_id: unknown }[],
+      }),
       attendance: attendanceRes.data || [],
       comments: commentsRes.data || [],
       adminComments: adminCommentsRes.data || [],
@@ -143,14 +150,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
   let scores: any[] = [], attendance: any[] = [], psychomotorScores: any[] = [], affectiveScores: any[] = [], comments: any[] = [], adminComments: any[] = [];
   if (studentIds.length > 0) {
     const [scoresQ, attendanceQ, psychoQ, affQ, commentsQ, adminQ] = await Promise.all([
-      supabase.from("student_scores").select("student_id, subject_id, component_id, score").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
+      // Paged: a big class has more score cells than one request returns.
+      fetchAllRows<{ student_id: string; subject_id: string; component_id: string; score: unknown }>(studentIds, (chunk) =>
+        supabase.from("student_scores").select("student_id, subject_id, component_id, score").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", chunk)
+          .order("student_id").order("subject_id").order("component_id"),
+      ),
       supabase.from("attendance_records").select("student_id, days_school_opened, days_present, days_absent").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
       supabase.from("psychomotor_scores").select("student_id, trait_id, score").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
       supabase.from("affective_scores").select("student_id, trait_id, score").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
       supabase.from("teacher_comments").select("student_id, comment").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
       supabase.from("school_admin_comments").select("student_id, comment").eq("school_id", school_id).eq("term_id", activeTerm.id).in("student_id", studentIds),
     ]);
-    scores = scoresQ.data || [];
+    scores = scoresQ;
     attendance = attendanceQ.data || [];
     psychomotorScores = psychoQ.data || [];
     affectiveScores = affQ.data || [];
@@ -184,6 +195,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ clas
     psychomotorTraits: psychomotorTraits.map((t: any) => ({ id: t.id, name: t.name })),
     affectiveTraits: affectiveTraits.map((t: any) => ({ id: t.id, name: t.name })),
     scores,
+    progress: academicProgress({
+      studentIds,
+      subjectIds: subjects.map((s) => s.id),
+      componentIds: components.map((c) => String(c.id)),
+      scores,
+    }),
     attendance,
     psychomotorScores,
     affectiveScores,

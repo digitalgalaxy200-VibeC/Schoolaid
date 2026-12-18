@@ -6,6 +6,8 @@ import { DevelopmentalCard, type DevelopmentalCardData } from "@/components/deve
 import { buildCardRows, type Category, type RatingOption } from "@/lib/developmental/types";
 import { generateDevelopmentalRemark } from "@/lib/developmental/remark";
 import { formatDateTime } from "@/lib/dates";
+import { displayStatus, type Progress } from "@/lib/report-card-progress";
+import { ProgressMeter } from "./ProgressMeter";
 
 type Student = {
   id: string;
@@ -25,6 +27,8 @@ type Detail = {
   students: Student[];
   template: { id: string; name: string; theme?: "classic" | "colourful"; categories: Category[]; ratings: RatingOption[] };
   ratings: { student_id: string; statement_id: string; rating_option_id: string }[];
+  /** Same calculation as the class list, done on the server. */
+  progress?: Progress;
   attendance: {
     student_id: string;
     days_school_opened: number | null;
@@ -106,7 +110,7 @@ export function DevelopmentalReviewDetail({
   );
 
   const status = submission.status || "draft";
-  const badge = STATUS[status] ?? STATUS.draft;
+  const badge = STATUS[detail.progress ? displayStatus(status, detail.progress) : status] ?? STATUS.draft;
   const isPending = status === "pending_approval";
   const isApproved = status === "approved";
   const isPublished = status === "published";
@@ -340,6 +344,7 @@ export function DevelopmentalReviewDetail({
               Submitted {formatDateTime(submission.submitted_at)}
             </p>
           )}
+          <ProgressMeter progress={detail.progress} unit="indicators" className="mt-2 max-w-md" />
         </div>
         <Badge variant={badge.variant}>{badge.label}</Badge>
       </div>
