@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Button, Input, Card, toast } from "@/components/ui";
 import { Modal } from "@/components/ui/Modal";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SpreadsheetImporter } from "@/components/ui/SpreadsheetImporter";
 import { ClassAssignmentsModal } from "./ClassAssignmentsModal";
 
@@ -17,6 +18,8 @@ export default function ClassesPage() {
   const [grade, setGrade] = useState("");
   const [bulkText, setBulkText] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [toDelete, setToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [msg, setMsg] = useState<{
     type: "success" | "error";
     text: string;
@@ -67,6 +70,26 @@ export default function ClassesPage() {
         const d = await r.json().catch(() => ({}));
         toast.error("Could not create class", d.error || `Server error (${r.status}). Please try again.`);
       }
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!toDelete) return;
+    setDeleting(true);
+    try {
+      const r = await fetch(`/api/school-admin/classes?id=${encodeURIComponent(toDelete.id)}`, { method: "DELETE" });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setMsg({ type: "success", text: `${toDelete.name} deleted` });
+        load();
+      } else {
+        toast.error("Could not delete class", d.error || `Server error (${r.status}). Please try again.`);
+      }
+    } catch {
+      toast.error("Could not delete class", "Please check your connection and try again.");
+    } finally {
+      setDeleting(false);
+      setToDelete(null);
     }
   };
 
@@ -201,10 +224,26 @@ export default function ClassesPage() {
         <div className="grid gap-2">
           {filtered.map((c) => (
             <div key={c.id} className="flex justify-between items-center p-3 bg-bg rounded-sm">
-              <div><p className="font-semibold">{c.name}</p><p className="text-caption text-text-muted">{c.grade_level||"—"}{c.primary_teacher ? ` · ${c.primary_teacher}` : ""}</p></div>
+              <div>
+                <p className="font-semibold">{c.name}</p>
+                <p className="text-caption text-text-muted">
+                  {c.grade_level||"—"}{c.primary_teacher ? ` · ${c.primary_teacher}` : ""}
+                  {typeof c.student_count === "number" ? ` · ${c.student_count} ${c.student_count === 1 ? "student" : "students"}` : ""}
+                </p>
+              </div>
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={()=>setActiveClass(c)}>Manage Staff</Button>
                 <Button variant="ghost" size="sm" onClick={()=>startEdit(c)}>Edit</Button>
+                {c.student_count === 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-error"
+                    onClick={() => setToDelete({ id: c.id, name: c.name })}
+                  >
+                    Delete
+                  </Button>
+                )}
               </div>
             </div>
           ))}
@@ -215,6 +254,17 @@ export default function ClassesPage() {
           )}
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={`Delete ${toDelete?.name ?? "class"}?`}
+        message="This class has no students. Deleting it also removes its subjects, staff assignments and report card settings. This cannot be undone. If the class still has scores, results, bills or other records, it will not be deleted and you'll be told why."
+        confirmLabel="Delete class"
+        variant="danger"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => { if (!deleting) setToDelete(null); }}
+      />
 
       {activeClass && activeClass.id && (
         <ClassAssignmentsModal
