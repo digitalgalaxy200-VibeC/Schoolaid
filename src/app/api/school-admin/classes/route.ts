@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { verifySchoolAdmin } from "@/lib/school-auth";
 import { getServiceClient } from "@/lib/supabase/service";
+import { describeUsage, findClassUsage } from "@/lib/school-admin/class-deletion";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 export async function GET() {
   const { authorized, school_id } = await verifySchoolAdmin();
@@ -43,11 +45,19 @@ export async function GET() {
     }
   }
 
+  // Every student record in the class, active or not: an inactive student still
+  // belongs to it, and the Delete button is only offered when this is zero.
+  const studentRows = await fetchAllRows<{ id: string; class_id: string }>(classIds, (chunk) =>
+    supabase.from("students").select("id, class_id").eq("school_id", school_id).in("class_id", chunk).order("id"),
+  );
+  const studentCounts = new Map<string, number>();
+  for (const s of studentRows) studentCounts.set(s.class_id, (studentCounts.get(s.class_id) || 0) + 1);
+
   // Attach primary teacher name to each class
   const result = classes.map((c) => ({
     ...c,
     primary_teacher: teacherMap.get(c.id) || null,
-    student_count: null, // placeholder, can be added later
+    student_count: studentCounts.get(c.id) || 0,
   }));
 
   return NextResponse.json(result);
@@ -86,6 +96,56 @@ export async function PUT(request: Request) {
     .single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json(data);
+}
+
+/**
+ * Delete a class, but only an empty one. The full rule is in
+ * `lib/school-admin/class-deletion.ts`; the UI hides the button for classes
+ * with students, and this check is what actually protects the records.
+ */
+export async function DELETE(request: Request) {
+  const { authorized, school_id, userId } = await verifySchoolAdmin();
+  if (!authorized || !school_id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const id = new URL(request.url).searchParams.get("id");
+  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+
+  const supabase = getServiceClient();
+  const { data: cls } = await supabase
+    .from("classes")
+    .select("id, name")
+    .eq("id", id)
+    .eq("school_id", school_id)
+    .maybeSingle();
+  if (!cls) return NextResponse.json({ error: "Class not found" }, { status: 404 });
+
+  let usage;
+  try {
+    usage = await findClassUsage(supabase, id);
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Could not check whether the class is empty." },
+      { status: 500 },
+    );
+  }
+  if (usage.length > 0) {
+    return NextResponse.json({ error: describeUsage(cls.name, usage), usage }, { status: 409 });
+  }
+
+  const { error } = await supabase.from("classes").delete().eq("id", id).eq("school_id", school_id);
+  if (error) {
+    // A foreign key we do not know about refused the delete. Nothing was removed.
+    if (error.code === "23503") {
+      return NextResponse.json(
+        { error: `${cls.name} is still linked to other records, so it was not deleted.` },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  console.info(`[classes] school ${school_id}: class "${cls.name}" (${id}) deleted by ${userId}`);
+  return NextResponse.json({ success: true });
 }
 
 // A class may reference a section or academic level — those references must
